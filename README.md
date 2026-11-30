@@ -53,3 +53,8 @@ This project is distributed under the terms of the GNU General Public License, v
 
 - Standalone document exports include a hierarchical table of contents with linked, unique heading anchors.
 - Nested ordered and unordered lists are preserved between Source and Interactive modes. Tab indents list items, while Shift+Tab outdents them; Tab behavior outside Markdown list items is unchanged.
+
+## 1.4.5 changes
+
+- Pandoc Metadata includes a document-level option to number section headings in the Interactive view and supported Pandoc exports. Heading Markdown itself remains unchanged; the editor-only preference is stored in document metadata and omitted from exported document metadata.
+- The Edit menu labels the metadata editor **Pandoc Metadata**.

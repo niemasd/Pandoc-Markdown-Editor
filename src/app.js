@@ -17,6 +17,7 @@ import { CSL_STYLE_CATALOG } from './core/csl-catalog.js';
 import { blockStyleValueFromTagName } from './core/editor-format.js';
 import { PANDOC_EXPORT_FORMAT_GROUPS, getPandocExportFormat, createPandocExportFilename, createPandocExportOptions } from './core/export-formats.js';
 import { ensureUniqueHeadingIds } from './core/heading-ids.js';
+import { SECTION_NUMBERING_METADATA_KEY, isSectionNumberingEnabled } from './core/section-numbering.js';
 
 const APP_VERSION = packageJson.version;
 
@@ -133,7 +134,7 @@ const menuItems = {
   File: [
     ['New Document', 'new'], ['Open File', 'open'], ['Open URL', 'url'], ['divider'], ['Download Markdown', 'download'], ['Export Document…', 'export-document'], ['Close Document', 'close']
   ],
-  Edit: [['Undo', 'undo'], ['Redo', 'redo'], ['divider'], ['Metadata', 'metadata'], ['Find', 'find'], ['Find and Replace', 'replace'], ['Select All', 'selectall']],
+  Edit: [['Undo', 'undo'], ['Redo', 'redo'], ['divider'], ['Pandoc Metadata', 'metadata'], ['Find', 'find'], ['Find and Replace', 'replace'], ['Select All', 'selectall']],
   View: [['Interactive Mode', 'mode-interactive'], ['Source Mode', 'mode-source'], ['Side-by-Side Mode', 'mode-split'], ['divider'], ['Toggle Sidebar', 'sidebar'], ['Focus Mode', 'focus']],
   Insert: [['Link', 'link'], ['Image', 'image'], ['Code Block', 'codeblock'], ['Table', 'table'], ['Horizontal Rule', 'hr'], ['divider'], ['Citation', 'citation'], ['Footnote', 'footnote'], ['Math', 'math']],
   Format: [['Bold', 'bold'], ['Italic', 'italic'], ['Underline', 'underline'], ['Strikethrough', 'strikeThrough'], ['Inline Code', 'code'], ['Block Quote', 'quote']],
@@ -248,7 +249,7 @@ function renderDocument({ focus = false } = {}) {
   const canvas = $('#document-canvas');
   const source = $('#source-editor');
   if (focus || state.mode === 'interactive' || state.mode === 'split') {
-    canvas.innerHTML = markdownToHtml(doc.content);
+    canvas.innerHTML = markdownToHtml(doc.content, { numberSections: isSectionNumberingEnabled(doc.content) });
     void renderMathNodes(canvas);
     decorateCitationNodes(canvas, doc);
     appendCitationBibliography(canvas, doc);
@@ -320,7 +321,7 @@ function syncEditorsFromContent({ source = true, visual = true } = {}) {
   const doc = currentDoc();
   if (!doc) return;
   if (source && state.mode !== 'interactive') $('#source-editor').value = doc.content;
-  if (visual && state.mode !== 'source') $('#document-canvas').innerHTML = markdownToHtml(doc.content);
+  if (visual && state.mode !== 'source') $('#document-canvas').innerHTML = markdownToHtml(doc.content, { numberSections: isSectionNumberingEnabled(doc.content) });
   updateSourceGutter(); renderOutline(); renderIssues();
 }
 
@@ -357,6 +358,12 @@ function markdownDownload(doc = currentDoc()) {
   scheduleAutosave();
 }
 
+
+function preparePandocExportMarkdown(markdown) {
+  const { yaml, body } = splitFrontmatter(markdown);
+  const cleanYaml = updateTopLevelYamlEntries(yaml, new Map([[SECTION_NUMBERING_METADATA_KEY, '']]));
+  return ensureUniqueHeadingIds(combineFrontmatter(cleanYaml, body));
+}
 
 function openExportDialog() {
   const doc = currentDoc();
@@ -429,9 +436,10 @@ function openExportDialog() {
 
     try {
       synchronizeCitedReferences(active);
-      const options = createPandocExportOptions(format, filename);
+      const numberSections = isSectionNumberingEnabled(active.content);
+      const options = createPandocExportOptions(format, filename, { numberSections });
       const { convertPandocMarkdown } = await import('./core/pandoc-export.js');
-      const exportContent = ensureUniqueHeadingIds(active.content);
+      const exportContent = preparePandocExportMarkdown(active.content);
       const result = await convertPandocMarkdown(exportContent, options, {});
       const output = result?.files?.[filename];
       const blob = output instanceof Blob
@@ -549,7 +557,7 @@ function readSourceEditor() {
   const doc = currentDoc();
   if (!doc || state.mode === 'interactive') return;
   updateDocumentContent(doc, $('#source-editor').value, { coalesce: true });
-  $('#document-canvas').innerHTML = markdownToHtml(doc.content);
+  $('#document-canvas').innerHTML = markdownToHtml(doc.content, { numberSections: isSectionNumberingEnabled(doc.content) });
   updateSourceGutter(); renderOutline();
 }
 
@@ -1107,13 +1115,17 @@ function openMetadataEditor() {
       <summary><span>${escapeHtml(group.title)}</span><small>${escapeHtml(group.description)}</small></summary>
       <div class="metadata-field-grid">${group.fields.map(key => metadataFieldControl(key, entriesByKey.get(key) || '')).join('')}</div>
     </details>`).join('');
-  const customEntries = entries.filter(entry => !PANDOC_METADATA_KEYS.has(entry.key));
+  const customEntries = entries.filter(entry => !PANDOC_METADATA_KEYS.has(entry.key) && entry.key !== SECTION_NUMBERING_METADATA_KEY);
 
   dialog.className = 'app-dialog metadata-dialog';
   dialog.innerHTML = `<form method="dialog">
     <div class="dialog-head"><h2>Pandoc Metadata</h2><button class="dialog-close" value="cancel" aria-label="Close">×</button></div>
     <div class="dialog-content metadata-editor-content">
       <p class="muted-copy">The first four fields match the Metadata sidebar in the same order. Values are YAML snippets: use <code>- item</code> lines for lists and indented key/value pairs for maps. Pandoc also accepts custom metadata keys; add those under Additional metadata. Use the YAML button in the sidebar for unrestricted document-level YAML editing.</p>
+      <div class="metadata-numbering-setting">
+        <label class="check-option"><input type="checkbox" id="metadata-number-sections" ${isSectionNumberingEnabled(doc.content) ? 'checked' : ''}> Number section headings</label>
+        <p class="muted-copy">Show hierarchical section numbers (for example, 1, 1.1, 1.1.1) in the Interactive view and supported exports. Source Markdown heading text is left unchanged.</p>
+      </div>
       ${groupsMarkup}
       <details class="metadata-field-group custom-metadata-group">
         <summary><span>Additional / custom metadata</span><small>Existing unlisted fields, app-specific fields, and custom template/filter values</small></summary>
@@ -1147,6 +1159,7 @@ function openMetadataEditor() {
     }
     const updates = new Map();
     for (const input of $$('[data-metadata-key]', dialog)) updates.set(input.dataset.metadataKey, input.value);
+    updates.set(SECTION_NUMBERING_METADATA_KEY, $('#metadata-number-sections').checked ? 'true' : '');
     for (const key of removedCustomKeys) updates.set(key, '');
 
     const customRows = $$('.metadata-custom-row', dialog);

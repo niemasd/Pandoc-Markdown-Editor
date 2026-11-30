@@ -34,10 +34,12 @@ test('export filenames are sanitized and get the selected writer extension', () 
 
 test('Pandoc export options specify Markdown input and the selected output writer', () => {
   assert.deepEqual(createPandocExportOptions(getPandocExportFormat('docx'), 'draft.docx'), {
-    from: 'markdown', to: 'docx', 'output-file': 'draft.docx', standalone: true, toc: true, 'toc-depth': 6, citeproc: true
+    from: 'markdown', to: 'docx', 'output-file': 'draft.docx', standalone: true, toc: true, 'toc-depth': 6, 'number-sections': false, citeproc: true
   });
   assert.equal(createPandocExportOptions(getPandocExportFormat('plain'), 'draft.txt').standalone, false);
   assert.equal(createPandocExportOptions(getPandocExportFormat('plain'), 'draft.txt').toc, false);
+  assert.equal(createPandocExportOptions(getPandocExportFormat('plain'), 'draft.txt', { numberSections: true })['number-sections'], true);
+  assert.equal(createPandocExportOptions(getPandocExportFormat('html'), 'draft.html', { numberSections: true })['number-sections'], true);
   assert.equal(createPandocExportOptions(getPandocExportFormat('plain'), 'draft.txt').citeproc, true);
 });
 
@@ -64,7 +66,9 @@ test('File menu has Export Document and no redundant Enter Markdown command', ()
 
 test('export conversion is lazy-loaded in the browser and downloads Pandoc output', () => {
   assert.match(appSource, /await import\('\.\/core\/pandoc-export\.js'\)/);
-  assert.match(appSource, /const exportContent = ensureUniqueHeadingIds\(active\.content\)/);
+  assert.match(appSource, /const numberSections = isSectionNumberingEnabled\(active\.content\)/);
+  assert.match(appSource, /createPandocExportOptions\(format, filename, \{ numberSections \}\)/);
+  assert.match(appSource, /function preparePandocExportMarkdown\(markdown\)/);
   assert.match(appSource, /convertPandocMarkdown\(exportContent, options, \{\}\)/);
   assert.match(appSource, /completedExport = \{ blob: new Blob\(\[finalBlob\]/);
   assert.match(appSource, /if \(completedExport\) \{[\s\S]*?downloadBlob\(completedExport\.blob, completedExport\.filename\)/);
@@ -76,4 +80,11 @@ test('build prepares the Pandoc WASM runtime and copies it into the static outpu
   assert.match(buildSource, /cp\(pandocRuntime, path\.join\(output, 'vendor', 'pandoc'\)/);
   assert.match(prepareSource, /pandoc\.wasm/);
   assert.match(prepareSource, /browser_wasi_shim/);
+});
+
+test('Edit menu labels the metadata editor Pandoc Metadata and exposes numbering', () => {
+  const editMenu = appSource.match(/Edit:\s*\[([^\n]+)\]/)?.[1] || '';
+  assert.match(editMenu, /Pandoc Metadata/);
+  assert.doesNotMatch(editMenu, /\['Metadata',/);
+  assert.match(appSource, /id="metadata-number-sections"/);
 });

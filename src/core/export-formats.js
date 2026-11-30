@@ -74,7 +74,7 @@ export function createPandocExportFilename(title, format) {
   return `${stem}.${format.extension}`;
 }
 
-export function createPandocExportOptions(format, filename) {
+export function createPandocExportOptions(format, filename, { numberSections = false } = {}) {
   if (!format || !PANDOC_EXPORT_FORMATS.some(item => item.id === format.id)) {
     throw new Error('Choose a supported export format.');
   }
@@ -91,6 +91,7 @@ export function createPandocExportOptions(format, filename) {
     standalone: Boolean(format.standalone),
     toc: Boolean(format.standalone),
     'toc-depth': 6,
+    'number-sections': Boolean(numberSections),
     citeproc: true
   };
 }

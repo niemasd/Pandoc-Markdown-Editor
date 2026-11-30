@@ -24,3 +24,18 @@ test('preview uses export anchors without saving generated IDs as source attribu
   assert.match(html, /<h1 id="duplicate-2">Duplicate<\/h1>/);
   assert.doesNotMatch(html, /data-pandoc-attrs/);
 });
+
+test('numbered preview follows heading hierarchy and skips unnumbered headings', () => {
+  const source = '# Intro\n\n## Setup\n\n### Details\n\n## More\n\n# Appendix { .unnumbered }\n\n# Finish';
+  const html = markdownToHtml(source, { numberSections: true });
+  assert.match(html, /<span class="pme-section-number" contenteditable="false">1<\/span> Intro/);
+  assert.match(html, /<span class="pme-section-number" contenteditable="false">1\.1<\/span> Setup/);
+  assert.match(html, /<span class="pme-section-number" contenteditable="false">1\.1\.1<\/span> Details/);
+  assert.match(html, /<span class="pme-section-number" contenteditable="false">1\.2<\/span> More/);
+  assert.match(html, /<h1[^>]*>Appendix<\/h1>/);
+  assert.match(html, /<span class="pme-section-number" contenteditable="false">2<\/span> Finish/);
+  assert.equal(source, '# Intro\n\n## Setup\n\n### Details\n\n## More\n\n# Appendix { .unnumbered }\n\n# Finish');
+});
+test('numbered preview remains disabled unless requested', () => {
+  assert.doesNotMatch(markdownToHtml('# Intro'), /pme-section-number/);
+});

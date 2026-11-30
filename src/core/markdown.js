@@ -111,11 +111,12 @@ function renderListLevel(lines, start, indent, ordered) {
   const html = '<' + tag + '>' + items.map(item => '<li>' + inlineToHtml(item.text) + item.nested.join('') + '</li>').join('') + '</' + tag + '>';
   return { html, next: index };
 }
-export function markdownToHtml(markdown = '') {
+export function markdownToHtml(markdown = '', options = {}) {
   const { body: rawBody } = splitFrontmatter(markdown);
   const { body, definitions } = extractFootnoteDefinitions(rawBody);
   const lines = body.replace(/\r\n?/g, '\n').split('\n');
   const headingIds = getHeadingIds(body);
+  const sectionCounters = options.numberSections ? (options.sectionCounters || Array(6).fill(0)) : null;
   const output = [];
   let i = 0;
   while (i < lines.length) {
@@ -175,7 +176,15 @@ export function markdownToHtml(markdown = '') {
     if (heading) {
       const { text, attrs } = getAttrTail(heading[2]);
       const level = heading[1].length;
-      output.push(`<h${level}${attrsToHtml(attrs, headingIds.get(i))}>${inlineToHtml(text)}</h${level}>`);
+      let numberMarkup = '';
+      const headingClasses = attrs.match(/\.([\w-]+)/g) || [];
+      if (sectionCounters && !headingClasses.includes('.unnumbered')) {
+        sectionCounters[level - 1]++;
+        for (let deeper = level; deeper < sectionCounters.length; deeper++) sectionCounters[deeper] = 0;
+        const number = sectionCounters.slice(0, level).filter(Boolean).join('.');
+        if (number) numberMarkup = `<span class="pme-section-number" contenteditable="false">${number}</span> `;
+      }
+      output.push(`<h${level}${attrsToHtml(attrs, headingIds.get(i))}>${numberMarkup}${inlineToHtml(text)}</h${level}>`);
       i++; continue;
     }
 
@@ -184,7 +193,7 @@ export function markdownToHtml(markdown = '') {
     if (/^\s*>/.test(line)) {
       const quote = [];
       while (i < lines.length && /^\s*>/.test(lines[i])) quote.push(lines[i++].replace(/^\s*> ?/, ''));
-      output.push(`<blockquote>${markdownToHtml(quote.join('\n')).replace(/^<div[^>]*>|<\/div>$/g, '')}</blockquote>`);
+      output.push(`<blockquote>${markdownToHtml(quote.join('\n'), { ...options, sectionCounters }).replace(/^<div[^>]*>|<\/div>$/g, '')}</blockquote>`);
       continue;
     }
 
@@ -222,6 +231,7 @@ function serializeInline(node) {
   if (node.nodeType !== Node.ELEMENT_NODE) return '';
   const el = node;
   if (el.dataset.raw) return decodeBase64Utf8(el.dataset.raw);
+  if (el.classList.contains('pme-section-number')) return '';
   if (el.classList.contains('pme-citation')) return decodeBase64Utf8(el.dataset.citation || '');
   if (el.classList.contains('pme-footnote-ref')) return `[^${el.dataset.footnoteRef || ''}]`;
   if (el.classList.contains('pme-footnote-inline')) return `^[${decodeBase64Utf8(el.dataset.note || '')}]`;

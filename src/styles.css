@@ -292,3 +292,9 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-
 .export-field select:focus,.export-field input:focus { outline: 1px solid var(--accent); border-color: var(--accent); }
 .export-status { min-height: 1.4em; margin: 0; overflow-wrap: anywhere; color: var(--muted); font-size: 11px; }
 .export-dialog .dialog-actions button:disabled { opacity: .55; cursor: wait; }
+
+/* Numbered section headings in the Interactive editor */
+.pme-section-number { display: inline-block; margin-right: .4em; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.metadata-numbering-setting { margin: 0 0 14px; padding: 12px; border: 1px solid var(--line); border-radius: 6px; background: var(--panel-muted); }
+.metadata-numbering-setting .check-option { font-weight: 600; }
+.metadata-numbering-setting .muted-copy { margin: 5px 0 0 22px; }

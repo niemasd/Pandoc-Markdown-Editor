@@ -98,7 +98,7 @@ test('sidebar metadata fields and accordion controls are present', () => {
 });
 
 test('Edit menu exposes the Pandoc Metadata dialog', () => {
-  assert.match(appSource, /Edit: \[\['Undo', 'undo'\], \['Redo', 'redo'\], \['divider'\], \['Metadata', 'metadata'\]/);
+  assert.match(appSource, /Edit: \[\['Undo', 'undo'\], \['Redo', 'redo'\], \['divider'\], \['Pandoc Metadata', 'metadata'\]/);
   assert.match(appSource, /function openMetadataEditor/);
   assert.match(appSource, /updateTopLevelYamlEntries\(yaml, updates\)/);
 });
