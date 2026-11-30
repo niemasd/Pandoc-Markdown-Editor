@@ -2,7 +2,7 @@
 
 A browser-based editor for Pandoc Markdown. The project is designed for static hosting on GitHub Pages, with local browser recovery and no application server.
 
-**Current application version:** 1.2.0  
+**Current application version:** 1.3.0  
 **License:** GNU GPL v3.0 (`GPL-3.0`)
 
 ## Run locally
@@ -34,7 +34,9 @@ Pull requests receive a build verification workflow. Dependabot checks npm metad
 
 ## Current implementation status
 
-Implemented in version 1.1.0 and updated in version 1.2.0:
+Version 1.3.0 includes a small automated test suite. Run `npm test` for math-input normalization checks and `npm run build` to produce the static deployment directory. Browser testing is intentionally not part of this milestone.
+
+Implemented in version 1.1.0 and updated through version 1.3.0:
 
 - Static app shell and responsive desktop/tablet layout.
 - Interactive, Source, and Side-by-Side editing modes.
@@ -46,10 +48,10 @@ Implemented in version 1.1.0 and updated in version 1.2.0:
 - Basic search/replace, issue notices, browser spellcheck toggle, theme and typography preferences.
 - **Citation workspace:** import BibTeX, search per-document references, construct/edit Pandoc citation syntax, select an in-editor preview style, and optionally set a CSL URL in `csl:` metadata. Exact duplicates are skipped; conflicting citation keys are preserved under a suffixed key rather than merged. Only references detected as cited are written to the document's CSL `references` YAML metadata. Unused imports remain in the temporary local workspace while the document session is open.
 - **Footnotes:** insert and click-to-edit standard Pandoc `[^id]` footnotes and `^[inline notes]`; definitions remain in Markdown source.
-- **Math:** insert and edit inline and display LaTeX using `$…$`, `\(…\)`, `$$…$$`, and `\[…\]`. MathJax 3.2.1 is bundled locally with its CommonHTML fonts and the Physics extension; TeX is rendered in the browser without a CDN request, while the exact LaTeX source is retained for Markdown serialization.
+- **Math:** insert and edit inline and display LaTeX using `$…$`, `\(…\)`, `$$…$$`, and `\[…\]`. The Insert Math dialog normalizes already-delimited input, emits single-dollar inline math or multiline display delimiters, and avoids double wrapping. MathJax 3.2.1 is bundled locally with its CommonHTML fonts and the Physics extension; TeX is rendered in the browser without a CDN request, while the exact LaTeX source is retained for Markdown serialization.
 - **Image conversion:** select external Markdown image URLs and batch-fetch them into Base64 data URLs. Duplicate URLs are fetched once. CORS-blocked, non-image, oversized, and failed responses remain unchanged and are reported.
 - **CSL data catalogue:** 15 curated CSL styles and 56 locale files are bundled locally. The citation workspace offers the styles by their official titles and category. The style and locale assets are cached by the service worker for offline access.
-- PWA manifest and offline application-shell caching, including the new citation, footnote, math, CSL, and MathJax assets.
+- PWA manifest and offline application-shell caching, including citation, footnote, math, CSL, and MathJax assets. Version 1.3.0 uses network-first refresh for navigations and app resources with offline cache fallback, avoiding stale cached HTML/JS combinations during ordinary refreshes.
 - GitHub Actions Pages deployment, PR build verification, and Dependabot configuration.
 
 ## Known limitations and not yet implemented to the full specification

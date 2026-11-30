@@ -1,5 +1,22 @@
 import { escapeHtml, encodeBase64Utf8, decodeBase64Utf8 } from './utils.js';
 
+/** Strip a single surrounding Pandoc/LaTeX math wrapper before reapplying the
+ * requested output mode. This avoids nested delimiters from pasted source. */
+export function normalizeMathSource(input) {
+  let source = String(input ?? '').trim();
+  const wrappers = [
+    /^\\\[([\s\S]*?)\\\]$/,
+    /^\\\(([\s\S]*?)\\\)$/,
+    /^\$\$([\s\S]*?)\$\$$/,
+    /^(?<!\$)\$(?!\$)([^\n]*?)\$(?!\$)$/
+  ];
+  for (const wrapper of wrappers) {
+    const match = source.match(wrapper);
+    if (match) { source = match[1].trim(); break; }
+  }
+  return source;
+}
+
 /**
  * Produces a stable, serializable math node. The LaTeX itself remains in a
  * data attribute and is the only value serialized back into Markdown.

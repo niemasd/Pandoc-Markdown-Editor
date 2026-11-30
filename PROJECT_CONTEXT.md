@@ -2,7 +2,7 @@
 
 > **Purpose:** This document carries the product decisions and implementation context into a future ChatGPT conversation. Read it before proposing changes or editing the code.
 >
-> **Application version:** 1.2.0 (MathJax and CSL catalogue milestone; CSL processor still outstanding; not feature-complete)
+> **Application version:** 1.3.0 (Math insertion normalization and service-worker refresh fixes; CSL processor still outstanding; not feature-complete)
 > **Specification status:** The product specification was reviewed and approved by the user before implementation.
 > **Hosting target:** GitHub Pages, static site, no backend.
 > **License:** GNU General Public License v3.0 (`GPL-3.0`).
@@ -446,6 +446,18 @@ Build output is written to `dist/`. Node.js 20 or later is specified in the READ
 - Updated application/cache version to 1.2.0.
 
 **Important citation limitation:** the build environment did not have citeproc-js or Citation.js installed, its npm cache did not contain either package, and outbound npm/GitHub package downloads failed. The CSL style and locale *data* are bundled, but a citeproc runtime has not been added. Existing in-canvas citation and bibliography formatting therefore remains simplified/approximate. Do not describe version 1.2.0 as having full CSL processing. The user has already approved integrating a true offline CSL processor; this remains a priority for the next milestone. A compatible runtime and license must be vendored and integrated before style-accurate preview can be claimed.
+
+
+### Implemented in feature milestone 1.3.0
+
+- Math insertion dialog normalizes a single outer wrapper (`$…$`, `$$…$$`, `\(…\)`, or `\[…\]`) and applies the selected output mode consistently. Inline insertion serializes as single-dollar math; display insertion serializes with `$$` on separate lines. Existing delimiters are not doubled. Editing math also normalizes pasted wrapper syntax.
+- Removed ellipsis characters from Insert-menu item labels.
+- Updated service worker cache version to 1.3.0. Precache installation now tolerates individual missing resources rather than failing the entire install; fetches use network-first with cached fallback, including navigation, to reduce stale HTML/application-module combinations on ordinary refresh while retaining offline fallback.
+- Updated version labels, package metadata, README, and this handoff.
+
+**Validation:** automated Node tests cover plain LaTeX, all four wrapper types, whitespace trimming, and malformed/unmatched delimiters (3 test cases passed); JavaScript syntax checks and the static build passed. Browser testing intentionally remains deferred.
+
+**Citation engine status:** the approved offline citeproc integration remains outstanding. The attempted npm package retrieval timed out in this environment, and the available local citeproc-lua implementation is not a directly usable browser JavaScript runtime. No full CSL processor is claimed in this milestone.
 
 ### Not yet implemented to the full approved specification
 

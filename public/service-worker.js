@@ -1,4 +1,4 @@
-const CACHE_NAME = 'pme-shell-v1.2.0';
+const CACHE_NAME = 'pme-shell-v1.3.0';
 const APP_SHELL = [
   "./",
   "./index.html",
@@ -123,7 +123,11 @@ const APP_SHELL = [
 ];
 
 self.addEventListener('install', event => {
-  event.waitUntil(caches.open(CACHE_NAME).then(cache => cache.addAll(APP_SHELL)).then(() => self.skipWaiting()));
+  // Cache entries individually so a missing/renamed optional asset does not
+  // prevent the new worker from installing and leave the old shell active.
+  event.waitUntil(caches.open(CACHE_NAME).then(async cache => {
+    await Promise.allSettled(APP_SHELL.map(path => cache.add(path)));
+  }).then(() => self.skipWaiting()));
 });
 self.addEventListener('activate', event => {
   event.waitUntil(caches.keys().then(keys => Promise.all(keys.filter(key => key.startsWith('pme-shell-') && key !== CACHE_NAME).map(key => caches.delete(key)))).then(() => self.clients.claim()));
@@ -132,8 +136,26 @@ self.addEventListener('fetch', event => {
   if (event.request.method !== 'GET') return;
   const url = new URL(event.request.url);
   if (url.origin !== self.location.origin) return;
-  event.respondWith(caches.match(event.request).then(cached => cached || fetch(event.request).then(response => {
-    if (response.ok) { const copy = response.clone(); caches.open(CACHE_NAME).then(cache => cache.put(event.request, copy)); }
-    return response;
-  }).catch(() => caches.match('./index.html'))));
+  const isNavigation = event.request.mode === 'navigate' || url.pathname.endsWith('/');
+  // Network-first for navigations and app code prevents ordinary reloads from
+  // serving an out-of-date HTML/JS combination. Offline still falls back to
+  // the current shell. Other resources use network-first too, with a cached
+  // fallback, so a deployed update is picked up without a hard reload.
+  event.respondWith((async () => {
+    try {
+      const response = await fetch(event.request);
+      if (response.ok) {
+        const copy = response.clone();
+        const cache = await caches.open(CACHE_NAME);
+        await cache.put(event.request, copy);
+        if (isNavigation) await cache.put('./index.html', response.clone());
+      }
+      return response;
+    } catch {
+      const cached = await caches.match(event.request, { ignoreSearch: true });
+      if (cached) return cached;
+      if (isNavigation) return (await caches.match('./index.html')) || (await caches.match('./'));
+      return new Response('Offline resource unavailable', { status: 503, statusText: 'Offline' });
+    }
+  })());
 });

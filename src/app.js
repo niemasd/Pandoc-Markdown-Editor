@@ -8,7 +8,7 @@ import { uid, downloadBlob, safeFilename, escapeHtml, encodeBase64Utf8, decodeBa
 import { PROJECT_LINKS } from './project-config.js';
 import { parseBibTeX, parseCslYaml, serializeCslYaml, extractCslYamlBlocks, replaceYamlTopLevelBlock, citationKeys, citedReferenceIds, citationPreview, formatReferenceSummary, buildPandocCitation } from './core/citations.js';
 import { extractFootnoteDefinitions, upsertFootnoteDefinition, nextFootnoteId } from './core/footnotes.js';
-import { mathNodeHtml, mathBlockToHtml, renderMathNodes } from './core/math.js';
+import { mathNodeHtml, mathBlockToHtml, renderMathNodes, normalizeMathSource } from './core/math.js';
 import { CSL_STYLE_CATALOG } from './core/csl-catalog.js';
 
 const $ = (selector, root = document) => root.querySelector(selector);
@@ -24,7 +24,7 @@ const state = {
   documents: [], activeId: null, mode: 'interactive', settings: { ...DEFAULT_SETTINGS },
   focusMode: false, autosaveTimer: null, autosaveInProgress: false, lastSavedAt: null, cslStyleCatalog: CSL_STYLE_CATALOG,
   storageAvailable: true, sidebarVisible: true, activePane: 'interactive',
-  appVersion: '1.2.0', findTerm: '', findReplace: false, pendingInsertion: null, citationDialogStyle: 'apa', citationDialogEditing: null
+  appVersion: '1.3.0', findTerm: '', findReplace: false, pendingInsertion: null, citationDialogStyle: 'apa', citationDialogEditing: null
 };
 
 function currentDoc() { return state.documents.find(doc => doc.id === state.activeId) || null; }
@@ -43,7 +43,7 @@ function makeShell() {
   $('#app').innerHTML = `
     <div class="application" id="application">
       <header class="topbar">
-        <div class="brand-lockup"><span class="brand-mark">P</span><span class="brand-name">Pandoc Markdown Editor</span><span class="version-tag">1.2.0</span></div>
+        <div class="brand-lockup"><span class="brand-mark">P</span><span class="brand-name">Pandoc Markdown Editor</span><span class="version-tag">1.3.0</span></div>
         <nav class="menu-bar" aria-label="Application menu">
           <button class="menu-trigger" data-menu="File">File</button>
           <button class="menu-trigger" data-menu="Edit">Edit</button>
@@ -121,7 +121,7 @@ const menuItems = {
   ],
   Edit: [['Undo', 'undo'], ['Redo', 'redo'], ['divider'], ['Find', 'find'], ['Find and Replace', 'replace'], ['Select All', 'selectall']],
   View: [['Interactive Mode', 'mode-interactive'], ['Source Mode', 'mode-source'], ['Side-by-Side Mode', 'mode-split'], ['divider'], ['Toggle Sidebar', 'sidebar'], ['Focus Mode', 'focus']],
-  Insert: [['Link', 'link'], ['Image', 'image'], ['Code Block', 'codeblock'], ['Table', 'table'], ['Horizontal Rule', 'hr'], ['divider'], ['Citation…', 'citation'], ['Footnote…', 'footnote'], ['Math…', 'math']],
+  Insert: [['Link', 'link'], ['Image', 'image'], ['Code Block', 'codeblock'], ['Table', 'table'], ['Horizontal Rule', 'hr'], ['divider'], ['Citation', 'citation'], ['Footnote', 'footnote'], ['Math', 'math']],
   Format: [['Bold', 'bold'], ['Italic', 'italic'], ['Underline', 'underline'], ['Strikethrough', 'strikeThrough'], ['Inline Code', 'code'], ['Block Quote', 'quote']],
   Tools: [['Convert All Images to Base64', 'convert-images'], ['Issues and Compatibility', 'issues'], ['Export Recovery Backup', 'backup-export'], ['Import Recovery Backup', 'backup-import']],
   Help: [['Keyboard Shortcuts', 'shortcuts'], ['About Pandoc Markdown Editor', 'about']],
@@ -589,12 +589,12 @@ function openCitationManager(existingNode = null) {
   const yaml = splitFrontmatter(doc.content).yaml;
   const cslUrl = yaml.match(/^csl:\s*(.+)$/m)?.[1]?.trim().replace(/^['"]|['"]$/g, '') || '';
   dialog.innerHTML = `<form method="dialog" class="citation-dialog-form"><div class="dialog-head"><h2>${existingNode ? 'Edit citation' : 'Citation workspace'}</h2><button class="dialog-close" value="cancel" aria-label="Close">×</button></div><div class="dialog-content citation-dialog-content">
-    <div class="citation-workspace-toolbar"><p>References stay in this document's temporary local library. Only cited entries are embedded in the Markdown <code>references</code> metadata.</p><button type="button" class="secondary-button" id="citation-import">Import BibTeX…</button></div>
+    <div class="citation-workspace-toolbar"><p>References stay in this document's temporary local library. Only cited entries are embedded in the Markdown <code>references</code> metadata.</p><button type="button" class="secondary-button" id="citation-import">Import BibTeX</button></div>
     <label class="dialog-label">Search references<input id="citation-search" placeholder="Search by author, title, or citation key"></label>
     <div id="citation-reference-list" class="citation-reference-list"></div>
     <details class="citation-options" open><summary>Citation details</summary><div class="citation-fields"><label class="dialog-label">Prefix<input id="citation-prefix" placeholder="e.g. see"></label><label class="dialog-label">Locator<input id="citation-locator" placeholder="e.g. pp. 12–15"></label><label class="dialog-label">Suffix<input id="citation-suffix" placeholder="e.g. and emphasis added"></label><label class="check-option"><input type="checkbox" id="citation-suppress-author"> Suppress author (-@key)</label><label class="check-option"><input type="checkbox" id="citation-author-in-text"> Author-in-text form</label></div><button type="button" class="secondary-button" id="citation-build">Build Pandoc citation syntax from selected references</button></details>
     <label class="dialog-label">Pandoc citation syntax<textarea id="citation-source" class="citation-source-input" rows="2" spellcheck="false" placeholder="[@doe2024; @smith2022]">${escapeHtml(existingSource)}</textarea></label>
-    <div class="citation-style-fields"><label class="dialog-label">Built-in CSL style<select id="citation-style">${styleOptions.map(([value,label,group]) => `<option value="${value}" ${value === state.citationDialogStyle ? 'selected' : ''}>${escapeHtml(label)} · ${escapeHtml(group)}</option>`).join('')}</select></label><label class="dialog-label">External CSL URL (optional)<input id="citation-csl-url" placeholder="https://…/style.csl" value="${escapeHtml(cslUrl)}"></label></div>
+    <div class="citation-style-fields"><label class="dialog-label">Built-in CSL style<select id="citation-style">${styleOptions.map(([value,label,group]) => `<option value="${value}" ${value === state.citationDialogStyle ? 'selected' : ''}>${escapeHtml(label)} · ${escapeHtml(group)}</option>`).join('')}</select></label><label class="dialog-label">External CSL URL (optional)<input id="citation-csl-url" placeholder="https://example.com/style.csl" value="${escapeHtml(cslUrl)}"></label></div>
     <p class="muted-copy">The built-in CSL catalogue is bundled locally, but a citeproc engine is not yet bundled. The selected style is saved as editor metadata and currently drives only an approximate preview; it does not automatically set Pandoc's <code>csl:</code> field. Supply a resolvable CSL file path or URL in that field when converting with Pandoc.</p>
   </div><div class="dialog-actions"><button class="secondary-button" value="cancel">Cancel</button><button class="primary-button" value="save">${existingNode ? 'Update Citation' : 'Insert Citation'}</button></div></form>`;
   renderCitationReferenceList();
@@ -743,11 +743,11 @@ function insertMath() {
   dialog.showModal();
   dialog.addEventListener('close', () => {
     if (dialog.returnValue !== 'save') { state.pendingInsertion = null; return; }
-    const latex = $('#math-source')?.value.trim();
+    const latex = normalizeMathSource($('#math-source')?.value);
     if (!latex) { state.pendingInsertion = null; return; }
     const display = $('#math-display').checked;
     const syntax = display ? `\n$$\n${latex}\n$$\n` : `$${latex}$`;
-    const html = display ? mathBlockToHtml(latex) : mathNodeHtml(latex, false, '$');
+    const html = display ? mathBlockToHtml(latex, '$$') : mathNodeHtml(latex, false, '$');
     applyEditorInsertion(syntax, html);
     state.pendingInsertion = null;
   }, { once: true });
@@ -762,7 +762,7 @@ function editMathNode(node) {
   dialog.showModal();
   dialog.addEventListener('close', () => {
     if (dialog.returnValue !== 'save') return;
-    const latex = $('#math-source')?.value.trim(); if (!latex) return;
+    const latex = normalizeMathSource($('#math-source')?.value); if (!latex) return;
     const display = $('#math-display').checked;
     const nextNode = document.createElement(display ? 'div' : 'span');
     nextNode.innerHTML = display ? mathBlockToHtml(latex, delimiter === '\\[' ? '\\[' : '$$') : mathNodeHtml(latex, false, delimiter === '\\(' ? '\\(' : '$');
@@ -919,7 +919,7 @@ function showAbout() {
   const repo = PROJECT_LINKS.repositoryUrl ? `<a href="${escapeHtml(PROJECT_LINKS.repositoryUrl)}" target="_blank" rel="noopener noreferrer">Project repository</a>` : '<span class="muted-copy">Repository link will be configured after repository creation.</span>';
   const docs = `<a href="${escapeHtml(PROJECT_LINKS.documentationUrl)}" target="_blank" rel="noopener noreferrer">README / documentation</a>`;
   const license = `<a href="${escapeHtml(PROJECT_LINKS.licenseUrl)}" target="_blank" rel="noopener noreferrer">GNU GPL v3.0 license</a>`;
-  openDialog('About Pandoc Markdown Editor', `<div class="about-mark"><span class="brand-mark large">P</span><div><strong>Pandoc Markdown Editor v1.2.0</strong><p>Browser-based editor for Pandoc Markdown.</p></div></div><dl class="about-details"><dt>Format</dt><dd>Pandoc Markdown</dd><dt>Version</dt><dd>1.2.0</dd><dt>Project</dt><dd>${repo}</dd><dt>Documentation</dt><dd>${docs}</dd><dt>License</dt><dd>${license}</dd><dt>Storage</dt><dd>Local browser storage</dd></dl>`, [{ label: 'Close', value: 'close', primary: true }]);
+  openDialog('About Pandoc Markdown Editor', `<div class="about-mark"><span class="brand-mark large">P</span><div><strong>Pandoc Markdown Editor v1.3.0</strong><p>Browser-based editor for Pandoc Markdown.</p></div></div><dl class="about-details"><dt>Format</dt><dd>Pandoc Markdown</dd><dt>Version</dt><dd>1.3.0</dd><dt>Project</dt><dd>${repo}</dd><dt>Documentation</dt><dd>${docs}</dd><dt>License</dt><dd>${license}</dd><dt>Storage</dt><dd>Local browser storage</dd></dl>`, [{ label: 'Close', value: 'close', primary: true }]);
 }
 
 function showShortcuts() {
