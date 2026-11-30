@@ -41,7 +41,9 @@ function inlineToHtml(input) {
   };
   text = text.replace(/(?<!\\)!\[([^\]]*)\]\(([^\s)]+)(?:\s+"([^"]*)")?\)/g, (_, alt, url, title) => stash(`<img src="${escapeHtml(safeUrl(url))}" alt="${escapeHtml(alt)}" ${title ? `title="${escapeHtml(title)}"` : ''}>`));
   text = text.replace(/(?<!\\)\[([^\]]+)\]\(([^\s)]+)(?:\s+"([^"]*)")?\)/g, (_, label, url, title) => stash(`<a href="${escapeHtml(safeUrl(url))}" target="_blank" rel="noopener noreferrer" ${title ? `title="${escapeHtml(title)}"` : ''}>${inlineToHtml(label)}</a>`));
-  // Protect escaped punctuation before interpreting formatting, math, footnotes, citations, or raw HTML.
+  // Preserve a literal ordered-list marker, then protect escaped punctuation
+  // before interpreting emphasis, math, footnotes, citations, or raw HTML.
+  text = text.replace(/^(\d+)\\\)(?=[ \t])/gm, (_, number) => number + stash(')'));
   text = text.replace(/\\(.)/g, (match, character) =>
     ESCAPABLE_MARKDOWN_PUNCTUATION.has(character) ? stash(escapeHtml(character)) : match
   );
