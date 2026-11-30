@@ -110,15 +110,15 @@ function makeShell() {
 
 const menuItems = {
   File: [
-    ['New Document', 'new'], ['Open File…', 'open'], ['Open URL…', 'url'], ['Enter Markdown…', 'paste'], ['divider'], ['Download Markdown', 'download'], ['Close Document', 'close']
+    ['New Document', 'new'], ['Open File', 'open'], ['Open URL', 'url'], ['Enter Markdown', 'paste'], ['divider'], ['Download Markdown', 'download'], ['Close Document', 'close']
   ],
   Edit: [['Undo', 'undo'], ['Redo', 'redo'], ['divider'], ['Find', 'find'], ['Find and Replace', 'replace'], ['Select All', 'selectall']],
   View: [['Interactive Mode', 'mode-interactive'], ['Source Mode', 'mode-source'], ['Side-by-Side Mode', 'mode-split'], ['divider'], ['Toggle Sidebar', 'sidebar'], ['Focus Mode', 'focus']],
-  Insert: [['Link…', 'link'], ['Image…', 'image'], ['Code Block', 'codeblock'], ['Table', 'table'], ['Horizontal Rule', 'hr'], ['divider'], ['Citation…', 'citation'], ['Footnote…', 'footnote'], ['Math…', 'math']],
+  Insert: [['Link', 'link'], ['Image', 'image'], ['Code Block', 'codeblock'], ['Table', 'table'], ['Horizontal Rule', 'hr'], ['divider'], ['Citation', 'citation'], ['Footnote', 'footnote'], ['Math', 'math']],
   Format: [['Bold', 'bold'], ['Italic', 'italic'], ['Underline', 'underline'], ['Strikethrough', 'strikeThrough'], ['Inline Code', 'code'], ['Block Quote', 'quote']],
-  Tools: [['Convert All Images to Base64', 'convert-images'], ['Issues and Compatibility', 'issues'], ['Export Recovery Backup', 'backup-export'], ['Import Recovery Backup…', 'backup-import']],
+  Tools: [['Convert All Images to Base64', 'convert-images'], ['Issues and Compatibility', 'issues'], ['Export Recovery Backup', 'backup-export'], ['Import Recovery Backup', 'backup-import']],
   Help: [['Keyboard Shortcuts', 'shortcuts'], ['About Pandoc Markdown Editor', 'about']],
-  Settings: [['Preferences…', 'preferences'], ['Export Settings', 'settings-export'], ['Import Settings…', 'settings-import'], ['Backup & Restore', 'backup-settings']]
+  Settings: [['Preferences', 'preferences'], ['Export Settings', 'settings-export'], ['Import Settings', 'settings-import'], ['Backup & Restore', 'backup-settings']]
 };
 
 function renderMenu(name) {
@@ -641,7 +641,7 @@ function handleAction(action) {
     case 'issues': openIssues(); break;
     case 'backup-export': exportRecoveryBackup(); break;
     case 'backup-import': backupInput.click(); break;
-    case 'backup-settings': openDialog('Backup & Restore', '<p>Export or import a complete recovery backup, including all open documents and their editing histories.</p>', [{ label: 'Export Recovery Backup', value: 'export', primary: true }, { label: 'Import Recovery Backup…', value: 'import' }, { label: 'Close', value: 'close' }]).then(value => { if (value === 'export') exportRecoveryBackup(); if (value === 'import') backupInput.click(); }); break;
+    case 'backup-settings': openDialog('Backup & Restore', '<p>Export or import a complete recovery backup, including all open documents and their editing histories.</p>', [{ label: 'Export Recovery Backup', value: 'export', primary: true }, { label: 'Import Recovery Backup', value: 'import' }, { label: 'Close', value: 'close' }]).then(value => { if (value === 'export') exportRecoveryBackup(); if (value === 'import') backupInput.click(); }); break;
     case 'settings-export': exportSettings(); break;
     case 'settings-import': importSettings(); break;
     case 'preferences': openPreferences(); break;
