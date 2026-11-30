@@ -1,0 +1,451 @@
+# Pandoc Markdown Editor — Project Context and Handoff
+
+> **Purpose:** This document carries the product decisions and implementation context into a future ChatGPT conversation. Read it before proposing changes or editing the code.
+>
+> **Application version:** 1.0.0 (initial implementation milestone; not feature-complete)
+> **Specification status:** The product specification was reviewed and approved by the user before implementation.
+> **Hosting target:** GitHub Pages, static site, no backend.
+> **License:** GNU General Public License v3.0 (`GPL-3.0`).
+
+## Instructions for a future assistant
+
+1. Treat this file as the durable handoff from the original design conversation. The user may have deleted that conversation, so do not assume earlier chat messages are available.
+2. Inspect the current repository and README before changing anything. The code in this repository is the implementation source of truth; this document captures the intended product behavior.
+3. Distinguish carefully between **approved requirements** and **implemented features**. Many features in the approved specification are not yet implemented in the initial milestone.
+4. Preserve existing user decisions. Do not reopen settled product questions without a concrete conflict, technical limitation, or consequential ambiguity.
+5. The user delegated implementation-level architecture choices (directory structure, libraries, editor framework, build tooling) to the developer. Make those choices based on maintainability, Pandoc fidelity, data preservation, offline operation, browser compatibility, and the current codebase. Explain significant trade-offs.
+6. Do not claim that the application is feature-complete or production-ready. The first runnable milestone is a foundation, not the complete approved product.
+7. Make changes in the current project, keep the README and this context file accurate, and provide updated source/build archives or precise file changes as appropriate.
+8. If the user asks for a new feature, integrate it consistently with the product requirements below. For a major or destructive behavior change, explain the implications and obtain the user's decision before changing the agreed behavior.
+
+## 1. Product vision and goals
+
+Build a browser-based, desktop-class WYSIWYG editor for **Pandoc Markdown**, with raw-source editing, synchronized split view, robust document preservation, and strong tablet support.
+
+The application should provide a high-quality editing experience while remaining:
+
+- Static and deployable to GitHub Pages, with no application backend.
+- Offline-capable as an installable Progressive Web App.
+- Local-first: user documents, editing history, settings, and citation workspace data stay in the browser unless explicitly exported or downloaded.
+- Extensible, maintainable, and capable of broad Pandoc Markdown support.
+- Open-source under GPL-3.0.
+
+The serialized Markdown document is the authoritative document format. The editor may use a richer in-memory document model, but it must serialize to Pandoc Markdown without silently losing or changing meaning.
+
+## 2. Non-negotiable product principles
+
+- **Pandoc Markdown only.** No CommonMark/GFM format selector.
+- **Preserve content.** Unsupported constructs must not be silently discarded, rewritten incorrectly, or flattened into semantically different content.
+- **Readable serialization.** Byte-for-byte source preservation is not required; semantic equivalence and preservation of unknown constructs are required. Output should be clean, readable Pandoc Markdown.
+- **One document state.** WYSIWYG, Source, and Side-by-Side views operate on the same document and history.
+- **No data-loss surprises.** Recovery/storage errors must be surfaced. Destructive actions require clear confirmation.
+- **No backend, telemetry, tracking, or analytics.** Network access is limited to user-requested resources and app updates.
+- **Offline core.** Editing, local recovery, serialization, and downloads must work offline after the app is initially loaded/installed.
+- **Do not overstate compatibility.** Unsupported or partially supported content must be identified.
+
+## 3. Identity, version, and license
+
+- Application name: **Pandoc Markdown Editor**.
+- Initial version: **1.0.0**.
+- Version scheme: Semantic Versioning (MAJOR.MINOR.PATCH).
+- License: GNU GPL v3.0, SPDX identifier `GPL-3.0` (not `GPL-3.0-or-later`).
+- Root `LICENSE` should contain the standard GPL-3.0 text from GitHub's license chooser, verbatim, without personalized copyright-holder text.
+- About page (Help → About) should show the app name/version, description, supported Markdown format, version information, repository link, license link, and README/documentation link.
+- Repository-specific URLs should be centrally configurable once the GitHub repository exists. Use relative URLs where appropriate. Current configuration file: `src/project-config.js`.
+- The GitHub repository had not yet been created at the time of this handoff.
+
+## 4. Editing modes and editing behavior
+
+The View menu provides:
+
+1. **Interactive** — WYSIWYG editing.
+2. **Source** — raw Pandoc Markdown source editor.
+3. **Side-by-Side** — both editors visible, both editable, synchronized.
+
+Switching modes must not lose content. All views use the same underlying document state and unified per-document undo/redo history.
+
+Side-by-Side scroll synchronization should map document structure/content positions, not simply scrollbar percentages. Provide a toggle to disable synchronization.
+
+### Source editor requirements
+
+- Pandoc Markdown syntax highlighting.
+- YAML frontmatter highlighting.
+- Line numbers, auto-indent, bracket matching.
+- Find and replace.
+- Preserve unknown or unsupported Markdown syntax.
+- Future IDE-like features such as folding/autocomplete are optional extensions, not initial requirements.
+
+### Undo/redo
+
+- Unified across WYSIWYG, Source, metadata, citations, images, and other document operations.
+- Operations should be atomic where appropriate (e.g. Markdown auto-conversion and batch image conversion).
+- Ctrl+Z immediately after an automatic Markdown conversion should restore the literal typed Markdown.
+- Recovery persistence includes per-document undo/redo history.
+
+## 5. Documents, tabs, open, close, and download
+
+### Multiple documents
+
+- Multiple independent documents in tabs.
+- Each document has its own content, metadata, view/editing state, history, and recovery state.
+- Opening a file, URL, or entered/pasted Markdown always creates a new tab and must not overwrite an existing tab.
+- After import, the editor treats the content as a local editing session. It does not track or refresh the source file/URL and does not write back to it.
+
+### Tab labels
+
+Priority: Pandoc `title` metadata; otherwise source filename; otherwise `Untitled`. Update the label when title metadata changes.
+
+### New-document welcome screen
+
+When there are no restored/open documents, show New Document, Open File, Open URL, and Enter Markdown.
+
+A new document has empty content, no YAML frontmatter, temporary title `Untitled`, and default download filename `untitled.md`.
+
+### Closing
+
+Closing a document explicitly removes its session-specific recovery and temporary citation workspace data after the appropriate confirmation.
+
+If a document has edits since its last Markdown download, show:
+
+- Download Markdown and Close
+- Close Without Downloading
+- Cancel
+
+Closing without download deletes that document's session/recovery data. Other tabs are unaffected.
+
+### File behavior
+
+- File → Download Markdown downloads a `.md` file. It does not write to the original file.
+- Filename uses a safe version of Pandoc `title`, otherwise `untitled.md`.
+- Ctrl+Shift+S (Cmd+Shift+S on macOS) downloads Markdown.
+- Ctrl+S (Cmd+S on macOS) forces an immediate IndexedDB recovery snapshot; it is **not** a Markdown download.
+- Status indicators distinguish browser recovery saved from Markdown downloaded.
+- A tab indicates changes since its last download.
+- Drag/drop Markdown opens a new document tab.
+- Drag/drop image embeds it as Base64 at the drop position.
+- Unsupported file types show a clear message.
+
+## 6. Pandoc Markdown, metadata, extensions, and preservation
+
+- Support the broad Pandoc Markdown feature set where reasonably feasible.
+- Use Pandoc's default extension set initially.
+- Advanced → Markdown Extensions allows individual extensions to be enabled/disabled.
+- Store app-specific settings that can be serialized in document YAML under the `markdown_editor_` namespace; keep these separate from standard Pandoc metadata.
+- Preserve unknown metadata fields and unsupported syntax.
+- If an extension is disabled or unsupported, preserve its syntax.
+
+### YAML metadata
+
+- Left sidebar: common metadata fields at the top (e.g. title, author, date), document outline underneath.
+- Menus/advanced metadata editor for all metadata fields.
+- Dedicated advanced YAML editor for arbitrary YAML.
+- On malformed YAML: preserve source, show an issue with location, and limit affected GUI controls until repaired. Never silently repair/discard source.
+
+### Pandoc attributes
+
+Preserve IDs, classes, and key-value attributes on headings, code blocks, images, tables, Divs, and other applicable elements. Advanced → Attributes provides an editor.
+
+### Unknown constructs
+
+When full WYSIWYG support is unavailable, show a recognizable best-effort representation or placeholder, preserve original syntax/source, allow inspection/editing, and report the issue in the Issues panel.
+
+## 7. WYSIWYG feature requirements
+
+### Formatting and automatic Markdown typing
+
+Provide common formatting such as bold, italic, underline where supported, strikeout, superscript/subscript, highlight, inline code, and other Pandoc inline forms.
+
+Automatic Markdown parsing is enabled by default and can be toggled in Settings → Editing. Recognize common patterns such as `*...*`, `**...**`, heading markers, bullet and numbered list prefixes, blockquote prefixes, and backticks. Add other reasonable, unambiguous patterns. Conversion is one atomic undo step.
+
+### Lists and blocks
+
+- Bulleted, numbered, nested, and definition lists.
+- Context controls for list type, indent/outdent, numbering style where supported.
+- Block quotes.
+- Pandoc fenced Divs/callouts, with visual treatment for common classes (note, warning, tip) while preserving classes and attributes.
+
+### Tables
+
+Directly editable cells; add/remove rows and columns; alignment controls; Pandoc-compatible serialization. Preserve complex/unsupported table structures even when not fully visualized.
+
+### Footnotes/endnotes
+
+Inline markers; click to edit note content; standard Pandoc syntax; preserve distinctions where supported.
+
+### Math
+
+Render inline and display LaTeX. Click to edit source. Preserve it through mode changes and serialization.
+
+### Code blocks
+
+Insert → Code Block creates a code block with no language by default. User chooses a language from a searchable dropdown; do not auto-detect. Use a comprehensive, extensible language list. Highlight known languages, show no-language blocks as plain text, and preserve unknown language identifiers with plain-text fallback. Click to edit code and language.
+
+### Images
+
+Support resize, alignment, alt text, captions, replacement, source editing, and Pandoc attributes. Supported references: Base64 data URIs, remote URLs, local/relative paths. Base64 is recommended for portability but not mandatory.
+
+Insert → Image allows a local file or URL and selection of storage approach. Clipboard image paste in WYSIWYG automatically embeds Base64.
+
+When opening Markdown with non-Base64 images, present these choices in this order:
+
+1. Convert all possible images to Base64 (recommended).
+2. Preserve all existing references.
+3. Review individually.
+
+Show counts for remote, local, and already embedded images. Choice applies to that opening operation only. Explain CORS limitations and that local paths may require a file picker.
+
+Tools → Convert All Images to Base64 processes non-Base64 images sequentially; retrieves what it can; prompts for inaccessible local files; shows progress/current image/count/result; is cancellable; preserves unprocessed references; never silently deletes/substitutes. Treat conversion batch as one undoable operation; already converted items remain converted when cancelled.
+
+Data URI images may require Pandoc `--sandbox=false` when the resource cannot be accessed within sandbox restrictions. Explain that disabling the sandbox is appropriate only for trusted documents.
+
+### Links and attachments
+
+Insert → Link supports web URLs, email addresses, local paths, relative paths, and other URI schemes, with link text and optional title. External links open in a new tab. Other schemes follow browser policy. Links do not embed or copy/download linked files. Non-image attachments are links only.
+
+### Raw HTML/LaTeX
+
+Preserve raw HTML and LaTeX. Show an identifiable visual preview/placeholder in WYSIWYG, allow source editing, and sandbox HTML previews.
+
+### Paste and clipboard
+
+- Ctrl+V in WYSIWYG converts rich text to the closest Pandoc equivalent. Preserve headings, lists, tables, links, emphasis, and images where feasible; simplify unsupported constructs and sanitize external HTML.
+- Ctrl+Shift+V / Cmd+Shift+V pastes plain text.
+- Copy WYSIWYG as rich text with plain-text fallback.
+- Copy Source as exact selected Markdown.
+- Side-by-Side copy follows the active pane.
+
+## 8. Citations and bibliographies
+
+- Embed bibliography entries in standard Pandoc `references` metadata as CSL YAML. Do not use BibTeX as the document serialization format.
+- Each document has a temporary browser-side citation workspace.
+- Import `.bib` files into the workspace.
+- Deduplicate exact identical entries; do not merge similar-but-not-identical records without user confirmation.
+- Only references actually cited are serialized into the Markdown document's embedded `references`.
+- Unused imported references remain in the temporary workspace and are lost when the document session is explicitly closed. Reopening the Markdown restores embedded references; unused library entries must be re-imported.
+- Standard Pandoc citation syntax.
+- Citation objects are clickable/editable, including prefix, suffix, page locators, and other citation attributes.
+- Render citations using the selected style where possible.
+- Built-in comprehensive searchable collection of popular CSL styles, organized by category, with preview.
+- Allow external CSL style URL (`csl: URL`). It requires network access and its continued availability is the user's responsibility.
+- Do not add local CSL file import or embedded custom CSL XML editing in the initial scope.
+
+## 9. Outline and navigation
+
+Left sidebar has metadata above the document outline. Outline recognizes heading levels 1–6; click navigates to heading. Drag/drop reorders an entire section including subordinate headings and section content, preserving hierarchy. Reordering is undoable and synchronized across views. Sidebar is collapsible/customizable.
+
+## 10. Search and replace
+
+- Ctrl+F Find; Ctrl+H Find/Replace.
+- WYSIWYG searches rendered text; Source searches raw Markdown including YAML frontmatter; split view searches active pane.
+- Options: case-sensitive, whole-word, regular expressions; next/previous, replace, replace all.
+- Replacements are undoable.
+
+## 11. Interface, appearance, and modes
+
+Desktop-class layout: menu bar, contextual toolbar, tabs, left sidebar, centered editing canvas, bottom status bar.
+
+Menus include File, Edit, View, Insert, Format, Tools, Help, and Settings (exact grouping may be refined, while keeping established commands discoverable).
+
+- Sidebar left, metadata top and outline below.
+- Panels should be resizable, hideable, rearrangeable, and customizable where practical.
+- Centered readable canvas with max width and consistent typography/spacing. No simulated paper or page breaks.
+- Contextual toolbar buttons can be shown/hidden/reordered and reset to defaults.
+- View → Focus Mode hides menus/sidebar/tabs and unnecessary UI, leaving canvas/minimal controls plus visible exit and shortcut.
+- Typography settings: body font, size, line spacing, max width, heading font/style. These affect only display/editing in the web app, not the Markdown document or its formatting.
+- Themes: System, Light, Dark; persistent.
+- Spellcheck uses browser-native spellchecking, togglable; no bundled spellcheck engine.
+- Automatic Markdown parsing toggle and autosave delay preference.
+
+## 12. Keyboard shortcuts
+
+Both WYSIWYG and Source should support applicable shortcuts. Use Command instead of Ctrl on macOS.
+
+| Action | Shortcut |
+|---|---|
+| Bold | Ctrl+B |
+| Italic | Ctrl+I |
+| Underline | Ctrl+U |
+| Link | Ctrl+K |
+| Code | Ctrl+Shift+K |
+| Recovery snapshot | Ctrl+S |
+| Undo | Ctrl+Z |
+| Redo | Ctrl+Shift+Z or Ctrl+Y |
+| Cut / Copy / Paste | Ctrl+X / Ctrl+C / Ctrl+V |
+| Select all | Ctrl+A |
+| Find / Find-Replace | Ctrl+F / Ctrl+H |
+| Numbered list | Ctrl+Shift+7 |
+| Bullet list | Ctrl+Shift+8 |
+| Block quote | Ctrl+Shift+9 |
+| Download Markdown | Ctrl+Shift+S |
+| Open file | Ctrl+Shift+O |
+| New document | Ctrl+Shift+N |
+| Close document | Ctrl+Shift+W |
+| Toggle sidebar | Ctrl+Shift+M |
+| Toggle editing mode | Ctrl+Shift+E |
+
+Avoid overriding standard browser shortcuts unnecessarily (notably Ctrl+O, Ctrl+W, Ctrl+N). Help → Keyboard Shortcuts shows the reference. Settings → Keyboard Shortcuts supports customization, conflict detection, and reset to defaults.
+
+## 13. Settings portability
+
+Settings → Export Settings / Import Settings handles application preferences only. Export as downloadable JSON.
+
+Include appearance, typography, toolbar, shortcuts, layout, editing preferences, Markdown extensions. Exclude documents, editing history, and citation libraries.
+
+Import replaces all preferences after confirmation. Reject invalid/incompatible files with a clear explanation.
+
+## 14. Recovery and backup
+
+### Browser session recovery
+
+Use IndexedDB for open documents, contents, edit state, per-document undo/redo history, metadata, temporary citation libraries, tab/session information, and recovery state. Auto-save after editing inactivity (default five seconds, user-configurable). Ctrl+S forces an immediate snapshot.
+
+Restore the previous session automatically on app reopen, including open tabs, document state, history, citation workspaces, and relevant view settings.
+
+Request persistent storage where supported. Warn prominently about storage unavailability, quota problems, or failed saves; never silently discard editing data.
+
+### Recovery backup UI
+
+Place both operations under **Settings → Backup & Restore**, not File:
+
+- Export Recovery Backup.
+- Import Recovery Backup.
+
+Recovery backup includes all open documents, metadata, edit states, undo/redo history, temporary citation libraries, tab/session state, and necessary recovery information. It is distinct from Markdown and settings backups.
+
+**Import replaces the entire current session** after explicit confirmation. Validate the backup before replacement. Invalid/incompatible input must be rejected without changing the current session. Cancel also leaves the current session unchanged.
+
+## 15. Issues and warnings
+
+Status bar indicates document issues. An Issues panel identifies parsing errors, unsupported/partial constructs, unresolved references, and compatibility warnings. Clicking an issue navigates to the relevant content and offers a remedy when possible.
+
+Markdown download remains allowed with issues. Significant unresolved issues prompt a warning before download but do not block the operation or trigger automatic modifications.
+
+## 16. Responsive, offline, privacy, and security
+
+- Desktop and tablet first; prioritize large tablets in landscape, including 14.6-inch Samsung Galaxy Tab S11 Ultra. Phone/smaller tablet layouts may simplify the UI. Touch and attached keyboard support.
+- Installable PWA. Core editing, local recovery, and Markdown downloads work offline after initial load/install. Remote URLs, remote images, external CSL URLs, and update checks need network.
+- Bundle dependencies/assets locally; avoid CDNs.
+- No analytics, telemetry, tracking, cloud storage, or document upload. Documents/history/citation libraries remain local unless user explicitly exports/downloads them.
+- Sanitize pasted HTML; sandbox raw HTML previews.
+- Do not imply that browser storage is equivalent to a permanent backup. Recommend regular Markdown downloads or recovery backups for important work.
+
+## 17. Updates and data migrations
+
+Check for app updates when online. Download in background, notify user, offer Reload and Update, and apply on next launch where appropriate. Do not interrupt editing or lose recovery state.
+
+Use version-aware storage migrations. Retain old data until migration succeeds. On failure, warn and preserve recovery options/data.
+
+## 18. GitHub repository and CI/deployment
+
+Conventional source repository should contain source, `package.json`, lockfile, build config, GitHub Pages workflow, README, LICENSE, PWA assets, and Dependabot config. Do not commit generated build output.
+
+- GitHub Actions builds and deploys generated static output to Pages on pushes/merges to `main`; workflow can be manually triggered.
+- Pull requests get build verification.
+- When a GitHub Release is published, `.github/workflows/release-website-zip.yml` checks out the release tag, installs dependencies, runs `npm run build`, zips the contents of `dist/`, and attaches `pandoc-markdown-editor-<tag>-website.zip` to that Release using the GitHub CLI and the workflow token. It has `contents: write` permission. Unsafe tag characters are normalized for the filename. Re-running the workflow replaces an existing asset with the same name (`--clobber`). Draft releases only trigger when published. The workflow must exist on the default branch before the release event.
+- **Immutable Release limitation:** GitHub blocks adding/replacing assets after an immutable Release is published. This published-event workflow therefore requires immutable Releases to be disabled for the repository/organization. If immutable Releases are enabled, change the release process to build and attach the ZIP while the Release is still a draft, then publish it. The workflow emits a specific error if upload is rejected.
+- Dependabot weekly updates for npm/package dependencies and GitHub Actions; group updates where practical; do not auto-merge; build verify update PRs.
+- The user explicitly deferred an automated test suite for the initial release. Architecture may accommodate future tests. Do not silently claim tests exist.
+
+## 19. Approved scope exclusions for initial release
+
+No backend, login/accounts, cloud sync/storage, direct filesystem modification, editing original files in place, GitHub writeback, automated test suite, local CSL file import, embedded custom CSL XML editor, embedded non-image attachments, or automatic code-language detection.
+
+## 20. Current repository and implementation status
+
+### Current implementation architecture
+
+The delivered source uses modular native JavaScript and browser APIs, not a UI framework. It currently has no third-party npm runtime/build dependencies. The initial implementation uses a small custom static build/dev/preview setup rather than Vite. This is an implementation-level choice made under the user's delegation; retain or change it only based on a clear engineering reason.
+
+The current source tree (see README for latest inventory) includes:
+
+```text
+.github/
+  dependabot.yml
+  workflows/
+    deploy.yml
+    release-website-zip.yml
+    verify.yml
+public/
+  icon.svg
+  manifest.webmanifest
+  service-worker.js
+scripts/
+  build.mjs
+  dev.mjs
+  preview.mjs
+src/
+  app.js
+  main.js
+  styles.css
+  project-config.js
+  core/
+    backup.js
+    history.js
+    markdown.js
+    metadata.js
+    settings.js
+    storage.js
+    utils.js
+index.html
+package.json
+package-lock.json
+README.md
+LICENSE
+```
+
+Build output is written to `dist/`. Node.js 20 or later is specified in the README. `src/project-config.js` is the central place to configure project URLs after the repository is created.
+
+### Implemented in the first runnable milestone (as documented by the delivered README)
+
+- Static app shell and responsive desktop/tablet layout.
+- Interactive, Source, and Side-by-Side modes.
+- Basic Markdown rendering/serialization: headings, paragraphs, emphasis, lists, block quotes, fenced code, simple pipe tables, links, and images.
+- YAML frontmatter preservation and basic title/author/date editing.
+- Multiple tabs; local file opening, URL opening, Markdown entry, Markdown download.
+- IndexedDB session recovery, configurable autosave delay, Ctrl/Cmd+S snapshots.
+- Undo/redo snapshots.
+- Recovery backup export/import.
+- Settings export/import.
+- Basic search/replace, issue notices, browser spellcheck toggle, theme and typography preferences.
+- PWA manifest and offline application-shell caching.
+- GitHub Actions Pages deployment, PR build verification, Dependabot configuration.
+
+### Not yet implemented to the full approved specification
+
+- Comprehensive Pandoc Markdown parsing/serialization and preservation of every extension/attribute combination.
+- Robust structured editor engine, reliable selection mapping, full transactional model, and unified history across every operation.
+- Full syntax-highlighted source editor; structural split-view scroll mapping; all required shortcuts.
+- Full citation/CSL workspace and bibliography import.
+- Footnote UI and math rendering.
+- Advanced table editing and Pandoc attributes editor.
+- Complete image import-resolution and batch Base64 conversion workflow.
+- Sandboxed raw HTML/LaTeX preview, advanced YAML validation, full formatting controls, and comprehensive accessibility/browser testing.
+- Production acceptance and extensive device/browser testing.
+
+The current Markdown parser is intentionally small. It is not a Pandoc implementation. Constructs it does not understand may be displayed as source placeholders only in common cases; do not assume reliable round-tripping for arbitrary Pandoc Markdown. Preserve original files and test against copies of important documents until comprehensive parser/serializer compatibility is implemented.
+
+### Validation previously reported for the initial milestone
+
+The initial delivery reported successful `npm ci`, JavaScript syntax checks, core parser/metadata smoke checks, `npm run build`, and HTTP checks of generated static assets. Interactive end-to-end browser testing was not completed because the available headless browser environment blocked local-site navigation. Re-run validation in the current environment rather than treating old results as proof after code changes.
+
+## 21. Recommended development priorities
+
+A future assistant should first inspect the current code and identify the best incremental path. Suggested priority order:
+
+1. **Content safety and round-trip fidelity:** establish a robust document model and parser/serializer strategy that can preserve unsupported Pandoc constructs. Consider a proven parser/library or a compatible extension architecture; verify license, browser compatibility, bundle size, and offline support before choosing dependencies.
+2. **Structured WYSIWYG/editor foundation:** avoid fragile text-area substitutions for the full feature set; ensure stable selection mapping, transactions, and a unified document model.
+3. **Source editor and split synchronization:** implement highlighting, YAML support, editor affordances, structural position mapping, and unified history.
+4. **Core Pandoc features:** metadata/attributes, tables, footnotes, math, Divs, code blocks, lists, and raw content representations.
+5. **Citations and CSL workflow.**
+6. **Image resolution/import and conversion workflow.**
+7. **Accessibility, browser/device testing, PWA/update/migration hardening, and acceptance pass.**
+
+This is a suggested sequence, not a new mandatory user-approved schedule. Preserve the user's ability to reprioritize.
+
+## 22. Copy/paste prompt for a new ChatGPT conversation
+
+> I am continuing development of my Pandoc Markdown Editor project. Please read `PROJECT_CONTEXT.md` and `README.md` in the attached project before making recommendations or changes. The context file contains the approved requirements, decisions from the original design conversation, and the honest status of the initial implementation. Please inspect the actual source code before editing. Keep approved requirements distinct from implemented features, preserve existing behavior and data integrity, and do not claim full Pandoc compatibility unless it has been demonstrated. I have delegated architecture and library choices to you, so make maintainable decisions that fit the static GitHub Pages, offline-first, local-storage design. Start by summarizing the current project state and the next concrete implementation step. Do not restart product discovery or ask me to repeat decisions already documented here.
+
+---
+
+**End of handoff.** Update this file as important product decisions or implementation status change.
