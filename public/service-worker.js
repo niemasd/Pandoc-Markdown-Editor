@@ -1,6 +1,29 @@
-const CACHE_NAME = 'pme-shell-v1.4.2';
+const PACKAGE_MANIFEST = './package.json';
+let cacheNamePromise;
+
+async function resolveCacheName() {
+  let manifest;
+  try {
+    const response = await fetch(PACKAGE_MANIFEST, { cache: 'no-store' });
+    if (response.ok) manifest = await response.json();
+  } catch { /* Use the cached manifest when offline. */ }
+  if (!manifest?.version) {
+    const cached = await caches.match(PACKAGE_MANIFEST);
+    if (cached) manifest = await cached.json();
+  }
+  if (typeof manifest?.version !== 'string' || !manifest.version) {
+    throw new Error('Unable to determine the application version for the service-worker cache.');
+  }
+  return `pme-shell-v${manifest.version}`;
+}
+
+function getCacheName() {
+  cacheNamePromise ||= resolveCacheName();
+  return cacheNamePromise;
+}
 const APP_SHELL = [
   "./",
+  "./package.json",
   "./index.html",
   "./src/main.js",
   "./src/app.js",
@@ -131,12 +154,19 @@ const APP_SHELL = [
 self.addEventListener('install', event => {
   // Cache entries individually so a missing/renamed optional asset does not
   // prevent the new worker from installing and leave the old shell active.
-  event.waitUntil(caches.open(CACHE_NAME).then(async cache => {
+  event.waitUntil((async () => {
+    const cache = await caches.open(await getCacheName());
     await Promise.allSettled(APP_SHELL.map(path => cache.add(path)));
-  }).then(() => self.skipWaiting()));
+    await self.skipWaiting();
+  })());
 });
 self.addEventListener('activate', event => {
-  event.waitUntil(caches.keys().then(keys => Promise.all(keys.filter(key => key.startsWith('pme-shell-') && key !== CACHE_NAME).map(key => caches.delete(key)))).then(() => self.clients.claim()));
+  event.waitUntil((async () => {
+    const cacheName = await getCacheName();
+    const keys = await caches.keys();
+    await Promise.all(keys.filter(key => key.startsWith('pme-shell-') && key !== cacheName).map(key => caches.delete(key)));
+    await self.clients.claim();
+  })());
 });
 self.addEventListener('fetch', event => {
   if (event.request.method !== 'GET') return;
@@ -152,7 +182,7 @@ self.addEventListener('fetch', event => {
       const response = await fetch(event.request);
       if (response.ok) {
         const copy = response.clone();
-        const cache = await caches.open(CACHE_NAME);
+        const cache = await caches.open(await getCacheName());
         await cache.put(event.request, copy);
         if (isNavigation) await cache.put('./index.html', response.clone());
       }
