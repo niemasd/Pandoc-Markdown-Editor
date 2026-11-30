@@ -13,7 +13,7 @@ import { insertFragmentAtRange } from './core/dom-insertion.js';
 import { extractFootnoteDefinitions, upsertFootnoteDefinition, nextFootnoteId } from './core/footnotes.js';
 import { mathNodeHtml, mathBlockToHtml, renderMathNodes, normalizeMathSource } from './core/math.js';
 import { CSL_STYLE_CATALOG } from './core/csl-catalog.js';
-import { matchBlockMarkdownAutoformat, matchInlineMarkdownAutoformat, blockStyleValueFromTagName } from './core/autoformat.js';
+import { blockStyleValueFromTagName } from './core/editor-format.js';
 import { PANDOC_EXPORT_FORMAT_GROUPS, getPandocExportFormat, createPandocExportFilename, createPandocExportOptions } from './core/export-formats.js';
 
 const $ = (selector, root = document) => root.querySelector(selector);
@@ -29,9 +29,9 @@ const citationInput = $('#citation-input');
 const state = {
   documents: [], activeId: null, mode: 'interactive', settings: { ...DEFAULT_SETTINGS },
   focusMode: false, autosaveTimer: null, autosaveInProgress: false, lastSavedAt: null, cslStyleCatalog: CSL_STYLE_CATALOG,
-  sidebarSections: { metadata: false, outline: false }, pendingBlockAutoformat: null,
+  sidebarSections: { metadata: false, outline: false },
   storageAvailable: true, sidebarVisible: true, activePane: 'interactive',
-  appVersion: '1.4.0', findTerm: '', findReplace: false, pendingInsertion: null, citationDialogStyle: 'apa', citationDialogEditing: null, citationDialogOriginalSelection: [], citationDialogSourceManuallyEdited: false, citationDialogSyntaxOptionsChanged: false
+  appVersion: '1.4.2', findTerm: '', findReplace: false, pendingInsertion: null, citationDialogStyle: 'apa', citationDialogEditing: null, citationDialogOriginalSelection: [], citationDialogSourceManuallyEdited: false, citationDialogSyntaxOptionsChanged: false
 };
 
 function currentDoc() { return state.documents.find(doc => doc.id === state.activeId) || null; }
@@ -50,7 +50,7 @@ function makeShell() {
   $('#app').innerHTML = `
     <div class="application" id="application">
       <header class="topbar">
-        <div class="brand-lockup"><span class="brand-mark">P</span><span class="brand-name">Pandoc Markdown Editor</span><span class="version-tag">1.4.0</span></div>
+        <div class="brand-lockup"><span class="brand-mark">P</span><span class="brand-name">Pandoc Markdown Editor</span><span class="version-tag">1.4.2</span></div>
         <nav class="menu-bar" aria-label="Application menu">
           <button class="menu-trigger" data-menu="File">File</button>
           <button class="menu-trigger" data-menu="Edit">Edit</button>
@@ -115,7 +115,7 @@ function makeShell() {
           </div>
           <div class="welcome-screen" id="welcome-screen" hidden>
             <div class="welcome-symbol">P</div><h1>Pandoc Markdown Editor</h1><p>A focused workspace for Pandoc Markdown.</p>
-            <div class="welcome-actions"><button class="primary-button" id="welcome-new">New document</button><button class="secondary-button" id="welcome-open">Open file</button><button class="secondary-button" id="welcome-url">Open URL</button><button class="secondary-button" id="welcome-paste">Enter Markdown</button></div>
+            <div class="welcome-actions"><button class="primary-button" id="welcome-new">New document</button><button class="secondary-button" id="welcome-open">Open file</button><button class="secondary-button" id="welcome-url">Open URL</button></div>
             <div class="welcome-footnote">Documents are stored locally in this browser. No account or cloud service is used.</div>
           </div>
           <div class="findbar" id="findbar" hidden><input id="find-input" placeholder="Find in document" /><input id="replace-input" placeholder="Replace with" hidden/><label class="find-option"><input type="checkbox" id="find-case"> Aa</label><button id="find-prev" title="Previous">↑</button><button id="find-next" title="Next">↓</button><button id="find-replace" hidden>Replace</button><button id="find-replace-all" hidden>All</button><span id="find-count">0 results</span><button id="find-close" title="Close">×</button></div>
@@ -526,274 +526,7 @@ function syncBlockStyleToolbar({ resetIfOutside = false } = {}) {
   return true;
 }
 
-function textPointAtOffset(root, offset) {
-  const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
-  let remaining = Math.max(0, offset);
-  let last = null;
-  let node;
-  while ((node = walker.nextNode())) {
-    last = node;
-    if (remaining <= node.nodeValue.length) return { node, offset: remaining };
-    remaining -= node.nodeValue.length;
-  }
-  return last ? { node: last, offset: last.nodeValue.length } : { node: root, offset: 0 };
-}
-
-function setCaretAtTextOffset(root, offset) {
-  const point = textPointAtOffset(root, offset);
-  const range = document.createRange();
-  range.setStart(point.node, point.offset);
-  range.collapse(true);
-  const selection = window.getSelection();
-  selection.removeAllRanges();
-  selection.addRange(range);
-}
-
-function textOffsetWithin(root, selection) {
-  try {
-    const range = document.createRange();
-    range.selectNodeContents(root);
-    range.setEnd(selection.anchorNode, selection.anchorOffset);
-    return range.toString().length;
-  } catch {
-    return root.textContent?.length || 0;
-  }
-}
-
-function renderInteractiveCanvasFromMarkdown(doc, caretOffset = null, inlineTagName = null) {
-  const canvas = $('#document-canvas');
-  const restoreFocus = caretOffset != null;
-  if (restoreFocus) canvas.focus();
-  canvas.innerHTML = markdownToHtml(doc.content);
-  void renderMathNodes(canvas);
-  decorateCitationNodes(canvas, doc);
-  appendCitationBibliography(canvas, doc);
-  if (caretOffset != null) {
-    setCaretAtTextOffset(canvas, Math.max(0, Math.min(caretOffset, canvas.textContent.length)));
-    if (inlineTagName) {
-      const selection = window.getSelection();
-      const anchor = selection?.anchorNode;
-      const wrapper = anchor?.nodeType === Node.TEXT_NODE
-        ? anchor.parentElement?.closest(inlineTagName)
-        : anchor?.closest?.(inlineTagName);
-      if (wrapper && canvas.contains(wrapper)) {
-        const range = document.createRange();
-        range.setStartAfter(wrapper);
-        range.collapse(true);
-        selection.removeAllRanges();
-        selection.addRange(range);
-      }
-    }
-    syncBlockStyleToolbar({ resetIfOutside: true });
-  }
-}
-
-function setCaretAtStart(element) {
-  const range = document.createRange();
-  range.selectNodeContents(element);
-  range.collapse(true);
-  const selection = window.getSelection();
-  selection.removeAllRanges();
-  selection.addRange(range);
-}
-
-function blockTextAroundCaret(block, selection) {
-  const range = document.createRange();
-  range.selectNodeContents(block);
-  range.setEnd(selection.anchorNode, selection.anchorOffset);
-  const before = range.toString();
-  const fullText = block.textContent || '';
-  return { before, after: fullText.slice(before.length) };
-}
-
-function replaceCurrentBlock(canvas, oldBlock, newBlock) {
-  if (oldBlock === canvas) canvas.replaceChildren(newBlock);
-  else oldBlock.replaceWith(newBlock);
-}
-
-function applyBlockMarkdownAutoformat(canvas, block, format) {
-  let caretHost;
-  if (format.kind === 'heading') {
-    const heading = document.createElement(`h${format.level}`);
-    heading.append(document.createElement('br'));
-    replaceCurrentBlock(canvas, block, heading);
-    caretHost = heading;
-  } else if (format.kind === 'unordered-list' || format.kind === 'ordered-list') {
-    const list = document.createElement(format.kind === 'ordered-list' ? 'ol' : 'ul');
-    const item = document.createElement('li');
-    item.append(document.createElement('br'));
-    list.append(item);
-    replaceCurrentBlock(canvas, block, list);
-    caretHost = item;
-  } else {
-    const quote = document.createElement('blockquote');
-    const paragraph = document.createElement('p');
-    paragraph.append(document.createElement('br'));
-    quote.append(paragraph);
-    replaceCurrentBlock(canvas, block, quote);
-    caretHost = paragraph;
-  }
-  setCaretAtStart(caretHost);
-  syncBlockStyleToolbar();
-  return caretHost;
-}
-
-function applyInlineMarkdownAutoformat(block, format) {
-  const start = textPointAtOffset(block, format.start);
-  const end = textPointAtOffset(block, format.end);
-  const range = document.createRange();
-  range.setStart(start.node, start.offset);
-  range.setEnd(end.node, end.offset);
-  range.deleteContents();
-  const wrapper = document.createElement(format.tagName);
-  wrapper.textContent = format.content;
-  range.insertNode(wrapper);
-  setCaretAtTextOffset(block, format.caretOffset);
-}
-
-/**
- * Convert shortcuts before the browser inserts the final delimiter. This
- * keeps the caret range stable across contenteditable implementations, which
- * may otherwise expose a stale or element-based selection during `input`.
- */
-function handleVisualEditorBeforeInput(event) {
-  const doc = currentDoc();
-  const canvas = $('#document-canvas');
-  if (!doc || state.mode === 'source' || !state.settings.automaticMarkdown) return false;
-  if (event.inputType !== 'insertText' || typeof event.data !== 'string' || event.data.length !== 1) return false;
-
-  const selection = window.getSelection();
-  if (!selection?.rangeCount || !selection.isCollapsed || !canvas.contains(selection.anchorNode)) return false;
-  const block = editableBlockForSelection(canvas, selection.anchorNode);
-  const { before, after } = blockTextAroundCaret(block, selection);
-  const prospectiveText = before + event.data;
-
-  if (event.data === ' ' && (block === canvas || ['P', 'DIV'].includes(block.tagName))) {
-    const blockFormat = matchBlockMarkdownAutoformat(prospectiveText, after);
-    if (blockFormat) {
-      event.preventDefault();
-      const literal = serializeVisualContent(doc);
-      const { yaml, body } = splitFrontmatter(literal);
-      const prefix = before.trim();
-      const checkpoint = body.endsWith(prefix) ? combineFrontmatter(yaml, `${body} `) : literal;
-      updateDocumentContent(doc, checkpoint, { coalesce: true });
-      state.pendingBlockAutoformat = { docId: doc.id, node: applyBlockMarkdownAutoformat(canvas, block, blockFormat) };
-      if (state.mode === 'split') $('#source-editor').value = doc.content;
-      updateSourceGutter();
-      return true;
-    }
-  }
-
-  const inlineFormat = matchInlineMarkdownAutoformat(prospectiveText);
-  if (!inlineFormat || !['P', 'DIV', 'LI', 'TD', 'TH', 'BLOCKQUOTE', 'H1', 'H2', 'H3', 'H4', 'H5', 'H6'].includes(block.tagName)) return false;
-
-  event.preventDefault();
-  const globalCaretOffset = textOffsetWithin(canvas, selection);
-  const start = textPointAtOffset(block, inlineFormat.start);
-  // The closing marker may be partly or fully present in `before` (for
-  // multi-character markers and the optional trailing-space path). Replace
-  // every character already typed; the prevented character is not in the DOM.
-  const markerCharacter = before.match(/[*_~`]+$/)?.[0] || '';
-  const presentClosingCharacters = Math.min(inlineFormat.markerLength, markerCharacter.length);
-  const end = textPointAtOffset(block, before.length);
-  const range = document.createRange();
-  range.setStart(start.node, start.offset);
-  range.setEnd(end.node, end.offset);
-  range.deleteContents();
-  const wrapper = document.createElement(inlineFormat.tagName);
-  wrapper.textContent = inlineFormat.content;
-  range.insertNode(wrapper);
-
-  let insertedSpace = 0;
-  if (event.data === ' ') {
-    const space = document.createTextNode(' ');
-    wrapper.parentNode.insertBefore(space, wrapper.nextSibling);
-    insertedSpace = 1;
-  }
-  const caretOffset = Math.max(0, globalCaretOffset - inlineFormat.markerLength - presentClosingCharacters + insertedSpace);
-  readVisualEditor();
-  // Always rebuild after a live conversion, including the beforeinput path.
-  // This keeps the rendered surface identical to Source -> Interactive.
-  renderInteractiveCanvasFromMarkdown(doc, caretOffset, inlineFormat.tagName);
-  return true;
-}
-
-function serializeVisualContent(doc) {
-  const body = htmlToMarkdown($('#document-canvas'));
-  const { yaml } = splitFrontmatter(doc.content);
-  const library = new Map([...parseCslYaml(yaml), ...(doc.citationLibrary || [])].map(ref => [ref.id, ref]));
-  const nextYaml = embedCitedReferences(yaml, body, library);
-  return combineFrontmatter(nextYaml, body);
-}
-
-function handleVisualEditorInput({ autoformatOnly = false } = {}) {
-  const doc = currentDoc();
-  const canvas = $('#document-canvas');
-  if (!doc || state.mode === 'source') return;
-
-  const pendingBlock = state.pendingBlockAutoformat?.docId === doc.id ? state.pendingBlockAutoformat.node : null;
-  const activeSelection = window.getSelection();
-  if (pendingBlock) {
-    if (canvas.contains(pendingBlock) && pendingBlock.textContent?.trim() && activeSelection?.rangeCount && canvas.contains(activeSelection.anchorNode)) {
-      const caretOffset = textOffsetWithin(canvas, activeSelection);
-      state.pendingBlockAutoformat = null;
-      readVisualEditor();
-      renderInteractiveCanvasFromMarkdown(doc, caretOffset);
-      return true;
-    }
-    if (!canvas.contains(pendingBlock) || !pendingBlock.isConnected || (activeSelection?.anchorNode && !pendingBlock.contains(activeSelection.anchorNode) && activeSelection.anchorNode !== pendingBlock)) {
-      state.pendingBlockAutoformat = null;
-    }
-  }
-
-  if (state.settings.automaticMarkdown) {
-    const selection = window.getSelection();
-    if (selection?.rangeCount && selection.isCollapsed && canvas.contains(selection.anchorNode)) {
-      const block = editableBlockForSelection(canvas, selection.anchorNode);
-      const { before, after } = blockTextAroundCaret(block, selection);
-      const blockFormat = (block === canvas || ['P', 'DIV'].includes(block.tagName))
-        ? matchBlockMarkdownAutoformat(before, after)
-        : null;
-      if (blockFormat) {
-        const literal = serializeVisualContent(doc);
-        const { yaml, body } = splitFrontmatter(literal);
-        const prefix = before.trim();
-        const checkpoint = body.endsWith(prefix) ? combineFrontmatter(yaml, `${body} `) : literal;
-        updateDocumentContent(doc, checkpoint, { coalesce: true });
-        state.pendingBlockAutoformat = { docId: doc.id, node: applyBlockMarkdownAutoformat(canvas, block, blockFormat) };
-        // Keep the typed prefix as the undo/source checkpoint until the user
-        // enters block text. Serializing an empty H1/Li/blockquote here would
-        // otherwise collapse it to an empty Markdown line and remove the caret
-        // host on an immediate render.
-        if (state.mode === 'split') $('#source-editor').value = doc.content;
-        updateSourceGutter();
-        syncBlockStyleToolbar();
-        return true;
-      }
-
-      const inlineFormat = matchInlineMarkdownAutoformat(before);
-      if (inlineFormat && ['P', 'DIV', 'LI', 'TD', 'TH', 'BLOCKQUOTE', 'H1', 'H2', 'H3', 'H4', 'H5', 'H6'].includes(block.tagName)) {
-        const globalCaretOffset = textOffsetWithin(canvas, selection);
-        updateDocumentContent(doc, serializeVisualContent(doc), { coalesce: true });
-        applyInlineMarkdownAutoformat(block, inlineFormat);
-        readVisualEditor({ coalesce: false });
-        const caretOffset = globalCaretOffset - inlineFormat.markerLength * 2;
-        const inlineTagName = inlineFormat.tagName;
-        // Rebuild the live canvas from the exact Markdown that was just saved.
-        // This mirrors Source -> Interactive rendering and avoids stale or
-        // browser-dependent contenteditable formatting state.
-        renderInteractiveCanvasFromMarkdown(doc, caretOffset, inlineTagName);
-        syncBlockStyleToolbar();
-        return true;
-      }
-    }
-  }
-  if (autoformatOnly) return false;
-  readVisualEditor();
-  return false;
-}
-
-function readVisualEditor({ coalesce = true } = {}) {
+function readVisualEditor() {
   const doc = currentDoc();
   if (!doc || state.mode === 'source') return;
   const body = htmlToMarkdown($('#document-canvas'));
@@ -801,7 +534,7 @@ function readVisualEditor({ coalesce = true } = {}) {
   const library = new Map([...parseCslYaml(yaml), ...(doc.citationLibrary || [])].map(ref => [ref.id, ref]));
   const nextYaml = embedCitedReferences(yaml, body, library);
   const content = combineFrontmatter(nextYaml, body);
-  if (content !== doc.content) updateDocumentContent(doc, content, { coalesce });
+  if (content !== doc.content) updateDocumentContent(doc, content);
   if (state.mode === 'split') $('#source-editor').value = content;
   updateSourceGutter();
   syncBlockStyleToolbar({ resetIfOutside: true });
@@ -1496,7 +1229,6 @@ function openPreferences() {
     <label>Line spacing <output id="line-output">${s.lineHeight}</output><input id="pref-line" type="range" min="1.3" max="2.1" step="0.05" value="${s.lineHeight}"></label>
     <label>Maximum text width <output id="width-output">${s.maxWidth}</output> px<input id="pref-width" type="range" min="620" max="1100" step="20" value="${s.maxWidth}"></label>
     <label class="check-label"><input id="pref-spellcheck" type="checkbox" ${s.spellcheck ? 'checked' : ''}> Browser spellchecking</label>
-    <label class="check-label"><input id="pref-automatic" type="checkbox" ${s.automaticMarkdown ? 'checked' : ''}> Automatic Markdown parsing</label>
     <label class="check-label"><input id="pref-sync" type="checkbox" ${s.syncScroll ? 'checked' : ''}> Synchronize split-view scrolling</label>
   </div><div class="dialog-actions"><button class="secondary-button" value="cancel">Cancel</button><button class="primary-button" value="save">Save preferences</button></div></form>`;
   $('#pref-theme').value = s.theme; $('#pref-autosave').value = String(s.autosaveDelay); $('#pref-font').value = s.bodyFont;
@@ -1510,7 +1242,7 @@ function openPreferences() {
       autosaveDelay: Number($('#pref-autosave')?.value || s.autosaveDelay), bodyFont: $('#pref-font')?.value || s.bodyFont,
       fontSize: Number($('#pref-size')?.value || s.fontSize), lineHeight: Number($('#pref-line')?.value || s.lineHeight),
       maxWidth: Number($('#pref-width')?.value || s.maxWidth), spellcheck: Boolean($('#pref-spellcheck')?.checked),
-      automaticMarkdown: Boolean($('#pref-automatic')?.checked), syncScroll: Boolean($('#pref-sync')?.checked)
+      syncScroll: Boolean($('#pref-sync')?.checked)
     };
     await savePreferences(state.settings).catch(() => {}); applyPreferences(); renderDocument();
   }, { once: true });
@@ -1586,19 +1318,11 @@ async function openUrl() {
   } catch (error) { showToast(`Could not retrieve URL. It may be blocked by CORS. ${error.message}`, 'warning'); }
 }
 
-async function enterMarkdown() {
-  dialog.innerHTML = `<form method="dialog"><div class="dialog-head"><h2>Enter Markdown</h2><button class="dialog-close" value="cancel">×</button></div><div class="dialog-content"><textarea id="pasted-markdown" class="large-textarea" placeholder="# New document\n\nStart writing in Pandoc Markdown…"></textarea></div><div class="dialog-actions"><button class="secondary-button" value="cancel">Cancel</button><button class="primary-button" value="open">Open in new tab</button></div></form>`;
-  dialog.showModal();
-  dialog.addEventListener('close', () => {
-    if (dialog.returnValue === 'open') { state.documents.push(makeDocument($('#pasted-markdown')?.value || '', 'untitled.md')); state.activeId = state.documents.at(-1).id; renderDocument({ focus: true }); scheduleAutosave(); }
-  }, { once: true });
-}
-
 function showAbout() {
   const repo = PROJECT_LINKS.repositoryUrl ? `<a href="${escapeHtml(PROJECT_LINKS.repositoryUrl)}" target="_blank" rel="noopener noreferrer">Project repository</a>` : '<span class="muted-copy">Repository link will be configured after repository creation.</span>';
   const docs = `<a href="${escapeHtml(PROJECT_LINKS.documentationUrl)}" target="_blank" rel="noopener noreferrer">README / documentation</a>`;
   const license = `<a href="${escapeHtml(PROJECT_LINKS.licenseUrl)}" target="_blank" rel="noopener noreferrer">GNU GPL v3.0 license</a>`;
-  openDialog('About Pandoc Markdown Editor', `<div class="about-mark"><span class="brand-mark large">P</span><div><strong>Pandoc Markdown Editor v1.4.0</strong><p>Browser-based editor for Pandoc Markdown.</p></div></div><dl class="about-details"><dt>Format</dt><dd>Pandoc Markdown</dd><dt>Version</dt><dd>1.4.0</dd><dt>Project</dt><dd>${repo}</dd><dt>Documentation</dt><dd>${docs}</dd><dt>License</dt><dd>${license}</dd><dt>Storage</dt><dd>Local browser storage</dd></dl>`, [{ label: 'Close', value: 'close', primary: true }]);
+  openDialog('About Pandoc Markdown Editor', `<div class="about-mark"><span class="brand-mark large">P</span><div><strong>Pandoc Markdown Editor v1.4.2</strong><p>Browser-based editor for Pandoc Markdown.</p></div></div><dl class="about-details"><dt>Format</dt><dd>Pandoc Markdown</dd><dt>Version</dt><dd>1.4.2</dd><dt>Project</dt><dd>${repo}</dd><dt>Documentation</dt><dd>${docs}</dd><dt>License</dt><dd>${license}</dd><dt>Storage</dt><dd>Local browser storage</dd></dl>`, [{ label: 'Close', value: 'close', primary: true }]);
 }
 
 function showShortcuts() {
@@ -1704,7 +1428,6 @@ function handleAction(action) {
     case 'new': newDocument(); break;
     case 'open': fileInput.click(); break;
     case 'url': openUrl(); break;
-    case 'paste': enterMarkdown(); break;
     case 'download': markdownDownload(); break;
     case 'export-document': openExportDialog(); break;
     case 'close': closeDocument(); break;
@@ -1773,7 +1496,6 @@ function bindEvents() {
   $('#welcome-new').addEventListener('click', () => newDocument());
   $('#welcome-open').addEventListener('click', () => fileInput.click());
   $('#welcome-url').addEventListener('click', openUrl);
-  $('#welcome-paste').addEventListener('click', enterMarkdown);
   $('#focus-toggle').addEventListener('click', toggleFocusMode);
   $('#theme-toggle').addEventListener('click', () => { state.settings.theme = state.settings.theme === 'dark' ? 'light' : 'dark'; applyPreferences(); savePreferences(state.settings).catch(() => {}); });
   $('#collapse-sidebar').addEventListener('click', toggleSidebar);
@@ -1791,17 +1513,10 @@ function bindEvents() {
   });
   $('#document-canvas').addEventListener('focus', () => { state.activePane = 'visual'; syncBlockStyleToolbar(); });
   $('#source-editor').addEventListener('focus', () => { state.activePane = 'source'; });
-  $('#document-canvas').addEventListener('beforeinput', handleVisualEditorBeforeInput);
-  $('#document-canvas').addEventListener('input', handleVisualEditorInput);
-  // Some browsers report the final contenteditable selection after the input
-  // event's handler has run. Retry only on Markdown delimiter/space keyups so
-  // shortcut conversion is not dependent on that event-order detail. A
-  // successful input conversion changes the DOM, so this retry becomes a no-op.
+  $('#document-canvas').addEventListener('input', readVisualEditor);
   $('#document-canvas').addEventListener('keyup', event => {
     syncBlockStyleToolbar({ resetIfOutside: true });
     if (event.key === 'Enter') setTimeout(() => syncBlockStyleToolbar({ resetIfOutside: true }), 0);
-    if (event.isComposing || !['*', '_', '~', '`', ' '].includes(event.key)) return;
-    handleVisualEditorInput({ autoformatOnly: true });
   });
   document.addEventListener('selectionchange', syncBlockStyleToolbar);
   $('#source-editor').addEventListener('input', readSourceEditor);

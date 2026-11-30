@@ -1,4 +1,4 @@
-const CACHE_NAME = 'pme-shell-v1.4.0';
+const CACHE_NAME = 'pme-shell-v1.4.2';
 const APP_SHELL = [
   "./",
   "./index.html",
@@ -21,7 +21,6 @@ const APP_SHELL = [
   "./src/core/storage.js",
   "./src/core/backup.js",
   "./src/core/settings.js",
-  "./src/core/autoformat.js",
   "./src/project-config.js",
   "./vendor/pandoc/core.js",
   "./manifest.webmanifest",

@@ -1,6 +1,6 @@
 {
   "name": "pandoc-markdown-editor",
-  "version": "1.4.0",
+  "version": "1.4.2",
   "private": true,
   "description": "A browser-based WYSIWYG editor for Pandoc Markdown.",
   "type": "module",

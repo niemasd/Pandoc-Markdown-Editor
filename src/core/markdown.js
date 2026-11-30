@@ -17,9 +17,8 @@ function inlineToHtml(input) {
   };
   text = text.replace(/!\[([^\]]*)\]\(([^\s)]+)(?:\s+"([^"]*)")?\)/g, (_, alt, url, title) => stash(`<img src="${escapeHtml(safeUrl(url))}" alt="${escapeHtml(alt)}" ${title ? `title="${escapeHtml(title)}"` : ''}>`));
   text = text.replace(/\[([^\]]+)\]\(([^\s)]+)(?:\s+"([^"]*)")?\)/g, (_, label, url, title) => stash(`<a href="${escapeHtml(safeUrl(url))}" target="_blank" rel="noopener noreferrer" ${title ? `title="${escapeHtml(title)}"` : ''}>${inlineToHtml(label)}</a>`));
-  // Protect escaped Markdown punctuation before running formatting patterns.
-  // This is needed for literal syntax typed in the WYSIWYG editor and for its
-  // Undo checkpoint, which serializes those characters with backslashes.
+  // Protect backslash-escaped Markdown punctuation before applying formatting
+  // patterns, so escaped markers remain literal text during source rendering.
   text = text.replace(/\\([\\`*_~])/g, (_, character) => stash(escapeHtml(character)));
   text = text.replace(/`([^`\n]+)`/g, (_, code) => stash(`<code>${escapeHtml(code)}</code>`));
   text = text.replace(/\\\(([^\n]+?)\\\)/g, (_, math) => stash(mathNodeHtml(math, false, '\\(')));

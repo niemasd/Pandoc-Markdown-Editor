@@ -2,7 +2,7 @@
 
 > **Purpose:** This document carries the product decisions and implementation context into a future ChatGPT conversation. Read it before proposing changes or editing the code.
 >
-> **Application version:** 1.4.0 (Interactive inline/block Markdown live-rendering hardening; formatting-dropdown selection synchronization; Subtitle and collapsible Metadata/Outline accordions; structured Pandoc metadata editor; local Pandoc WASM export dialog and curated formats; redundant File → Enter Markdown command removed; Help menu ordering; push-to-main test workflow; citation and math reliability fixes; CSL processor still outstanding; not feature-complete)
+> **Application version:** 1.4.2 (Interactive Markdown interception removed by user decision; Enter Markdown welcome-screen action/dialog removed; Source/Split are the Markdown typing workflows; standard undo/redo grouping simplified after undo/redo; formatting-dropdown selection synchronization; Subtitle and collapsible Metadata/Outline accordions; structured Pandoc metadata editor; local Pandoc WASM export dialog and curated formats; redundant File → Enter Markdown command removed; Help menu ordering; push-to-main test workflow; citation and math reliability fixes; CSL processor still outstanding; not feature-complete)
 > **Specification status:** The product specification was reviewed and approved by the user before implementation.
 > **Hosting target:** GitHub Pages, static site, no backend.
 > **License:** GNU General Public License v3.0 (`GPL-3.0`).
@@ -78,8 +78,9 @@ Side-by-Side scroll synchronization should map document structure/content positi
 ### Undo/redo
 
 - Unified across WYSIWYG, Source, metadata, citations, images, and other document operations.
-- Operations should be atomic where appropriate (e.g. Markdown auto-conversion and batch image conversion).
-- Ctrl+Z immediately after an automatic Markdown conversion should restore the literal typed Markdown.
+- Typing changes should coalesce into ordinary undo groups; explicit operations such as metadata edits and batch image conversion should remain distinct history entries.
+- Undo/redo should restore document snapshots consistently; a new edit after undo/redo begins a fresh typing group and clears the redo branch.
+- Interactive no longer intercepts or automatically converts typed Markdown syntax.
 - Recovery persistence includes per-document undo/redo history.
 
 ## 5. Documents, tabs, open, close, and download
@@ -88,7 +89,7 @@ Side-by-Side scroll synchronization should map document structure/content positi
 
 - Multiple independent documents in tabs.
 - Each document has its own content, metadata, view/editing state, history, and recovery state.
-- Opening a file, URL, or entered/pasted Markdown always creates a new tab and must not overwrite an existing tab.
+- Opening a file or URL creates a new tab and must not overwrite an existing tab. To enter Markdown manually, create a new document and type or paste the Markdown in Source or Side-by-Side view; there is no separate Markdown-entry dialog.
 - After import, the editor treats the content as a local editing session. It does not track or refresh the source file/URL and does not write back to it.
 
 ### Tab labels
@@ -97,7 +98,7 @@ Priority: Pandoc `title` metadata; otherwise source filename; otherwise `Untitle
 
 ### New-document welcome screen
 
-When there are no restored/open documents, show New Document, Open File, Open URL, and Enter Markdown.
+When there are no restored/open documents, show New Document, Open File, and Open URL. Do not show an Enter Markdown action or dialog.
 
 A new document has empty content, no YAML frontmatter, temporary title `Untitled`, and default download filename `untitled.md`.
 
@@ -156,11 +157,11 @@ When full WYSIWYG support is unavailable, show a recognizable best-effort repres
 
 ## 7. WYSIWYG feature requirements
 
-### Formatting and automatic Markdown typing
+### Markdown entry and WYSIWYG formatting
 
 Provide common formatting such as bold, italic, underline where supported, strikeout, superscript/subscript, highlight, inline code, and other Pandoc inline forms.
 
-Automatic Markdown parsing is enabled by default and can be toggled in Settings → Editing. In Interactive mode, common inline patterns (`*...*`, `**...**`, `~~...~~`, and backticks) convert when the closing marker is typed or followed by a space. Conversion updates the live rendered canvas immediately and restores the caret; a keyup retry handles browsers that expose the final contenteditable selection after the input event. The conversion remains a single undoable operation. At the start of an empty block, `# ` through `###### ` convert to heading levels 1–6; `- ` / `* ` / `+ `, `1. ` / `1) `, and `> ` convert to unordered lists, ordered lists, and block quotes. Conversion is one atomic undo step: immediate Undo restores the literal typed Markdown.
+Interactive is a WYSIWYG editing surface: users apply formatting through the toolbar and editing commands. It does not intercept or transform Markdown syntax as users type. Users who want to author or paste Markdown syntax should use Source or Side-by-Side view; Source edits the raw Pandoc Markdown and Side-by-Side keeps the Source and Interactive surfaces synchronized. Switching views renders existing Markdown using the regular Markdown renderer, but typing markers in Interactive is not an automatic formatting shortcut. There is no automatic Markdown parsing preference.
 
 ### Lists and blocks
 
@@ -262,7 +263,7 @@ Menus include File, Edit, View, Insert, Format, Tools, Help, and Settings (exact
 - Typography settings: body font, size, line spacing, max width, heading font/style. These affect only display/editing in the web app, not the Markdown document or its formatting.
 - Themes: System, Light, Dark; persistent.
 - Spellcheck uses browser-native spellchecking, togglable; no bundled spellcheck engine.
-- Automatic Markdown parsing toggle and autosave delay preference.
+- Autosave delay preference. Automatic Markdown interception is intentionally not provided; Markdown authoring uses Source or Side-by-Side view.
 
 ## 12. Keyboard shortcuts
 
@@ -411,7 +412,7 @@ src/
     math.js
     metadata.js
     settings.js
-    autoformat.js
+    editor-format.js
     metadata-fields.js
     export-formats.js
     pandoc-export.js
@@ -423,7 +424,8 @@ package-lock.json
 README.md
 LICENSE
 tests/
-  automatic-markdown.test.js
+  interactive-editing-policy.test.js
+  history.test.js
   citation-edit.test.js
   citation-layout.test.js
   citation-update-flow.test.js
@@ -473,11 +475,30 @@ Build output is written to `dist/`. Node.js 20 or later is specified in the READ
 **Historical citation limitation (version 1.2.0):** at that milestone, the CSL style and locale *data* were bundled but no citeproc runtime was integrated. Version 1.4.0 adds Pandoc's built-in citeproc through the local Pandoc WASM export runtime; exports can format document-embedded CSL references. In-canvas citation and bibliography decorations remain simplified/approximate, so style-accurate live preview is still a separate future task.
 
 
-### Implemented in Pandoc WASM export and Interactive editor reliability milestone 1.4.0
+### Implemented in Markdown entry simplification milestone 1.4.2
 
+- Removed the **Enter Markdown** action from the welcome screen. The welcome screen now offers only New Document, Open File, and Open URL.
+- Deleted the `enterMarkdown()` dialog implementation, its temporary textarea and modal markup, and the corresponding welcome-button and menu-action bindings. No standalone Markdown-entry window remains.
+- Markdown entry remains available through the regular editing workflow: create a new document, switch to Source or Side-by-Side view, and type or paste Pandoc Markdown. Normal editor paste handling is unchanged.
+- Updated the README, project context, package/app/About version labels, and service-worker cache version to 1.4.2.
+- Added regression coverage that the welcome screen has no Markdown-entry action and that no dialog implementation or event binding remains.
+
+### Implemented in Interactive Markdown interception removal milestone 1.4.1
+
+- Removed automatic Markdown interception from Interactive mode at the user's request. Users who want to type or paste Markdown syntax use Source or Side-by-Side view; Interactive remains WYSIWYG with toolbar-driven formatting.
+- Deleted the `beforeinput` interception, inline/block shortcut recognizers, caret-rewrite/render-rebuild helpers, pending block-conversion state, keyup retry path, and the `src/core/autoformat.js` module. The unrelated toolbar block-tag mapping now lives in `src/core/editor-format.js`.
+- Removed the automatic Markdown setting and Preferences checkbox. Older saved or imported settings containing the removed `automaticMarkdown` key are accepted but the obsolete key is discarded.
+- Simplified Interactive input handling to serialize the current WYSIWYG canvas through the normal document update/history path. Source and Split view Markdown editing and rendering remain unchanged.
+- Kept ordinary Undo/Redo snapshots and typing coalescing. Undo and redo now reset the coalescing timestamp, so the next edit starts a fresh undo group rather than accidentally merging into the edit that preceded the undo/redo. Removed autoformat-specific undo checkpoints.
+- Added regression coverage proving Interactive has no Markdown interception, Source/Split still process Markdown, toolbar block-style synchronization remains, legacy preferences are discarded, and regular undo/redo boundaries behave consistently.
+- Updated the service-worker shell cache, package/app versions, README, and current source inventory for version 1.4.1.
+
+### Historical implementation milestone 1.4.0 (Interactive Markdown interception later removed in 1.4.1)
+
+- At this milestone, Interactive Markdown shortcuts were temporarily implemented; this behavior and its source code were removed in 1.4.1 at the user's direction.
 - Hardened live automatic Markdown conversion using `beforeinput` so completed inline markers are replaced before the browser inserts the final delimiter. The canvas is immediately regenerated from the serialized Markdown, and the caret is restored after the formatted node. Existing `input` and `keyup` fallbacks remain for alternate browser/input-method event sequences. Block prefix conversions continue to retain an editable empty heading/list/quote until text is entered.
 - Synchronized the block-style toolbar with the current editable block on selection changes, input, keyup, and after the Enter key. If the editor retains focus but the browser momentarily exposes an outside/detached selection while leaving a heading, the toolbar resets to Paragraph. Added Heading 5 and Heading 6 choices.
-- Added **File → Export Document** and removed the redundant **File → Enter Markdown** menu item (the welcome-screen paste action remains available). The dialog runs Pandoc WASM locally in the browser and downloads the selected output. Pandoc's built-in citeproc is enabled so embedded CSL references can be formatted in exported documents. The default format is DOCX.
+- Added **File → Export Document** and removed the redundant **File → Enter Markdown** menu item. At version 1.4.0 the welcome-screen paste action still existed; it was subsequently removed in version 1.4.2. The export dialog runs Pandoc WASM locally in the browser and downloads the selected output. Pandoc's built-in citeproc is enabled so embedded CSL references can be formatted in exported documents. The default format is DOCX.
 - Required output formats are TXT/plain text, DOCX, standalone HTML, and RTF. Additional formats are ODT, EPUB, PPTX, LaTeX source, Typst source, AsciiDoc, reStructuredText, Org, MediaWiki, Textile, DocBook 5, and TEI. Pandoc's built-in citeproc is enabled for export and uses CSL references embedded in the document frontmatter. PDF is not offered because WASM cannot launch the external PDF engines.
 - Pinned `pandoc-wasm@1.1.0` and its `@bjorn3/browser_wasi_shim@0.4.2` dependency. Added `scripts/prepare-pandoc-wasm.mjs` to copy the official WASM binary, browser core, and shim into `vendor/pandoc/` and rewrite the shim import for static same-origin hosting. `npm ci` and the production build prepare this ignored runtime directory; the service worker caches runtime assets after first fetch.
 - Updated README, project context, and third-party notices for export capabilities, local conversion/privacy, installation/build requirements, and runtime licensing.
@@ -485,7 +506,7 @@ Build output is written to `dist/`. Node.js 20 or later is specified in the READ
 
 **Validation for version 1.4.0:** `npm test` passes all 64 Node tests. JavaScript syntax checks are completed for source and scripts. The production build could not be executed in this environment because the npm registry is unreachable and the pinned WASM package is not installed; `npm ci` must complete on a network-enabled machine before `npm run build`. Live-browser interaction testing remains blocked by this environment's Chromium URL-access policy, so the beforeinput/selection flows still need manual acceptance testing in a normal browser.
 
-### Implemented in Interactive rendering and metadata editor milestone 1.3.8
+### Historical Interactive rendering and metadata editor milestone 1.3.8 (its Markdown interception was removed in 1.4.1)
 
 - Hardened Interactive automatic Markdown conversion with a keyup fallback after the input event. The fallback retries only on Markdown delimiter and space keys, and it becomes a no-op when the input handler already converted the text. Inline conversions immediately rebuild the live canvas from the updated Markdown and restore the caret, rather than waiting for a Source/Interactive mode switch.
 - Kept completed inline conversions (emphasis, strong emphasis, strikeout, and inline code) compatible with either closing-marker completion or a following space. Block-prefix shortcuts continue to create editable headings, lists, and block quotes.
@@ -497,7 +518,7 @@ Build output is written to `dist/`. Node.js 20 or later is specified in the READ
 
 **Validation for version 1.3.8:** `npm test` passes all 51 Node tests. Production build and complete syntax/cache validation are run for the release archive. Chromium-based interactive testing could not be completed in this environment: its browser policy blocks both localhost and file URLs. The tests therefore verify shortcut recognition, DOM-update wiring, metadata helper behavior, and YAML transformations, but do not replace a user-side real-browser acceptance test.
 
-### Implemented in Interactive autoformat and CI milestone 1.3.7
+### Historical Interactive autoformat and CI milestone 1.3.7 (its Markdown interception was removed in 1.4.1)
 
 - Moved **Help** after **Settings** in the top-level menu.
 - Added the first Interactive automatic Markdown conversion path for inline emphasis, strong emphasis, strikeout, inline code, headings, lists, and block quotes, with a literal-Markdown undo checkpoint.
