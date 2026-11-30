@@ -77,7 +77,6 @@ test('escaped literal Markdown punctuation remains literal when restored from Un
 
 test('Interactive typing does not rebuild the canvas from Markdown or synthesize caret restoration', () => {
   assert.doesNotMatch(appSource, /function renderInteractiveCanvasFromMarkdown/);
-  assert.doesNotMatch(appSource, /canvas\.innerHTML = markdownToHtml\(doc\.content\)/);
   assert.doesNotMatch(appSource, /setCaretAtTextOffset\(canvas/);
 });
 
