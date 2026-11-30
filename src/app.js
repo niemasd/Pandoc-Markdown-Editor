@@ -1,6 +1,6 @@
 import packageJson from '../package.json' with { type: 'json' };
 import { markdownToHtml, htmlToMarkdown, findUnsupportedConstructs } from './core/markdown.js';
-import { splitFrontmatter, readCommonMetadata, updateYamlFields, combineFrontmatter, splitTopLevelYamlEntries, updateTopLevelYamlEntries } from './core/metadata.js';
+import { splitFrontmatter, readCommonMetadata, updateYamlFields, combineFrontmatter, splitTopLevelYamlEntries, updateTopLevelYamlEntries, decodeYamlScalar, encodeYamlScalar } from './core/metadata.js';
 import { PANDOC_METADATA_FIELD_GROUPS, PANDOC_METADATA_KEYS } from './core/metadata-fields.js';
 import { createHistory, pushHistory, undoHistory, redoHistory } from './core/history.js';
 import { saveSession, loadSession, clearSession, savePreferences, loadPreferences, requestPersistentStorage, getStorageEstimate } from './core/storage.js';
@@ -1097,7 +1097,9 @@ function metadataFieldLabel(key) {
 
 function metadataFieldControl(key, value = '') {
   const id = `metadata-value-${key.replace(/[^a-z0-9_-]/gi, '-')}`;
-  return `<label class="metadata-field" for="${id}"><span>${escapeHtml(metadataFieldLabel(key))}<code>${escapeHtml(key)}</code></span><textarea id="${id}" data-metadata-key="${escapeHtml(key)}" rows="1" spellcheck="false" placeholder="YAML value">${escapeHtml(value)}</textarea></label>`;
+  const scalarFields = new Set(['title', 'subtitle', 'author', 'date']);
+  const displayValue = scalarFields.has(key) ? decodeYamlScalar(value) : value;
+  return `<label class="metadata-field" for="${id}"><span>${escapeHtml(metadataFieldLabel(key))}<code>${escapeHtml(key)}</code></span><textarea id="${id}" data-metadata-key="${escapeHtml(key)}" rows="1" spellcheck="false" placeholder="YAML value">${escapeHtml(displayValue)}</textarea></label>`;
 }
 
 function metadataCustomRow(key = '', value = '') {
@@ -1158,7 +1160,12 @@ function openMetadataEditor() {
       return;
     }
     const updates = new Map();
-    for (const input of $$('[data-metadata-key]', dialog)) updates.set(input.dataset.metadataKey, input.value);
+    const scalarFields = new Set(['title', 'subtitle', 'author', 'date']);
+    for (const input of $$('[data-metadata-key]', dialog)) {
+      const key = input.dataset.metadataKey;
+      const value = scalarFields.has(key) ? encodeYamlScalar(input.value) : input.value;
+      updates.set(key, value);
+    }
     updates.set(SECTION_NUMBERING_METADATA_KEY, $('#metadata-number-sections').checked ? 'true' : '');
     for (const key of removedCustomKeys) updates.set(key, '');
 

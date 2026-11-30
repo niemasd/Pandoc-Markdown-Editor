@@ -5,7 +5,9 @@ import {
   updateYamlFields,
   splitTopLevelYamlEntries,
   renderTopLevelYamlEntry,
-  updateTopLevelYamlEntries
+  updateTopLevelYamlEntries,
+  decodeYamlScalar,
+  encodeYamlScalar
 } from '../src/core/metadata.js';
 import { PANDOC_METADATA_FIELD_GROUPS, PANDOC_METADATA_KEYS } from '../src/core/metadata-fields.js';
 
@@ -97,4 +99,32 @@ test('metadata catalogue starts with sidebar fields in the same order', () => {
   assert.ok(PANDOC_METADATA_KEYS.has('identifier'));
   assert.ok(PANDOC_METADATA_KEYS.has('creator'));
   assert.ok(PANDOC_METADATA_KEYS.has('accessibilityFeatures'));
+});
+
+test('Pandoc Metadata scalar fields display decoded YAML strings without quote marks', () => {
+  assert.equal(decodeYamlScalar('"My Research Title"'), 'My Research Title');
+  assert.equal(decodeYamlScalar('"Subtitle with \\"quoted text\\""'), 'Subtitle with "quoted text"');
+  assert.equal(decodeYamlScalar("'Jane''s Work'"), "Jane's Work");
+  assert.equal(decodeYamlScalar('2026-11-30'), '2026-11-30');
+});
+
+test('Pandoc Metadata scalar fields are safely encoded again when saved', () => {
+  for (const value of ['My Research Title', 'Subtitle: a study', 'Jane "J." Doe', "Jane's Work"]) {
+    const encoded = encodeYamlScalar(value);
+    assert.equal(decodeYamlScalar(encoded), value);
+  }
+  assert.equal(encodeYamlScalar(''), '');
+});
+
+test('structured author YAML remains a YAML snippet rather than being decoded as one scalar', () => {
+  const authors = '- Ada Lovelace\n- Grace Hopper';
+  assert.equal(decodeYamlScalar(authors), authors);
+  assert.equal(encodeYamlScalar(authors), authors);
+});
+
+test('Pandoc Metadata dialog decodes and re-encodes the sidebar scalar fields', async () => {
+  const { readFile } = await import('node:fs/promises');
+  const appSource = await readFile(new URL('../src/app.js', import.meta.url), 'utf8');
+  assert.match(appSource, /scalarFields\.has\(key\) \? decodeYamlScalar\(value\) : value/);
+  assert.match(appSource, /scalarFields\.has\(key\) \? encodeYamlScalar\(input\.value\) : input\.value/);
 });

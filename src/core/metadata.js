@@ -7,13 +7,23 @@ export function splitFrontmatter(markdown = '') {
   return { yaml: match[1], body: text.slice(match[0].length), hasFrontmatter: true };
 }
 
-function scalar(value = '') {
-  const text = String(value).trim();
+export function decodeYamlScalar(value = '') {
+  const text = String(value ?? '').trim();
   if (!text) return '';
-  if ((text.startsWith('"') && text.endsWith('"')) || (text.startsWith("'") && text.endsWith("'"))) return text.slice(1, -1).replace(/\\"/g, '"');
+  if (text.startsWith('"') && text.endsWith('"')) {
+    try { return JSON.parse(text); }
+    catch { return text.slice(1, -1).replace(/\\(["\\])/g, '$1'); }
+  }
+  if (text.startsWith("'") && text.endsWith("'")) return text.slice(1, -1).replace(/''/g, "'");
   if (text === 'null' || text === '~') return '';
-  if (text.startsWith('[') || text.startsWith('{') || text.startsWith('|') || text.startsWith('>')) return text;
+  // Keep structured YAML snippets (including block sequences and maps)
+  // intact instead of treating them as scalar text.
+  if (/^(?:[-?][ \t]|[\[{|>])/.test(text) || text.includes('\n')) return text;
   return text;
+}
+
+function scalar(value = '') {
+  return decodeYamlScalar(value);
 }
 
 export function readCommonMetadata(yaml = '') {
@@ -30,6 +40,15 @@ function yamlValue(value) {
   if (!text) return '""';
   if (/^[\w./:@+-]+$/.test(text) && !/^(true|false|null|yes|no|on|off|~)$/i.test(text)) return text;
   return `"${text.replace(/\\/g, '\\\\').replace(/"/g, '\\"')}"`;
+}
+
+/** Encode a scalar field for the Pandoc Metadata form without altering YAML snippets. */
+export function encodeYamlScalar(value = '') {
+  const raw = String(value ?? '');
+  const text = raw.trim();
+  if (!text) return '';
+  if (text.includes('\n') || /^(?:[-?][ \t]|[\[{|>])/.test(text)) return raw.replace(/\r\n?/g, '\n').trim();
+  return yamlValue(text);
 }
 
 export function updateYamlFields(yaml = '', fields = {}) {

@@ -58,3 +58,7 @@ This project is distributed under the terms of the GNU General Public License, v
 
 - Pandoc Metadata includes a document-level option to number section headings in the Interactive view and supported Pandoc exports. Heading Markdown itself remains unchanged; the editor-only preference is stored in document metadata and omitted from exported document metadata.
 - The Edit menu labels the metadata editor **Pandoc Metadata**.
+
+## 1.4.6 changes
+
+- The Pandoc Metadata editor displays the Title, Subtitle, Author, and Date scalar fields without YAML quotation marks, and safely re-encodes them when saved. Structured YAML values such as author lists remain intact.
