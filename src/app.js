@@ -8,7 +8,8 @@ import { uid, downloadBlob, safeFilename, escapeHtml, encodeBase64Utf8, decodeBa
 import { PROJECT_LINKS } from './project-config.js';
 import { parseBibTeX, parseCslYaml, serializeCslYaml, extractCslYamlBlocks, replaceYamlTopLevelBlock, citationKeys, citedReferenceIds, citationPreview, formatReferenceSummary, buildPandocCitation } from './core/citations.js';
 import { extractFootnoteDefinitions, upsertFootnoteDefinition, nextFootnoteId } from './core/footnotes.js';
-import { mathNodeHtml, mathBlockToHtml } from './core/math.js';
+import { mathNodeHtml, mathBlockToHtml, renderMathNodes } from './core/math.js';
+import { CSL_STYLE_CATALOG } from './core/csl-catalog.js';
 
 const $ = (selector, root = document) => root.querySelector(selector);
 const $$ = (selector, root = document) => [...root.querySelectorAll(selector)];
@@ -21,9 +22,9 @@ const citationInput = $('#citation-input');
 
 const state = {
   documents: [], activeId: null, mode: 'interactive', settings: { ...DEFAULT_SETTINGS },
-  focusMode: false, autosaveTimer: null, autosaveInProgress: false, lastSavedAt: null,
+  focusMode: false, autosaveTimer: null, autosaveInProgress: false, lastSavedAt: null, cslStyleCatalog: CSL_STYLE_CATALOG,
   storageAvailable: true, sidebarVisible: true, activePane: 'interactive',
-  appVersion: '1.1.0', findTerm: '', findReplace: false, pendingInsertion: null, citationDialogStyle: 'apa', citationDialogEditing: null
+  appVersion: '1.2.0', findTerm: '', findReplace: false, pendingInsertion: null, citationDialogStyle: 'apa', citationDialogEditing: null
 };
 
 function currentDoc() { return state.documents.find(doc => doc.id === state.activeId) || null; }
@@ -42,7 +43,7 @@ function makeShell() {
   $('#app').innerHTML = `
     <div class="application" id="application">
       <header class="topbar">
-        <div class="brand-lockup"><span class="brand-mark">P</span><span class="brand-name">Pandoc Markdown Editor</span><span class="version-tag">1.1.0</span></div>
+        <div class="brand-lockup"><span class="brand-mark">P</span><span class="brand-name">Pandoc Markdown Editor</span><span class="version-tag">1.2.0</span></div>
         <nav class="menu-bar" aria-label="Application menu">
           <button class="menu-trigger" data-menu="File">File</button>
           <button class="menu-trigger" data-menu="Edit">Edit</button>
@@ -210,6 +211,7 @@ function renderDocument({ focus = false } = {}) {
   const source = $('#source-editor');
   if (focus || state.mode === 'interactive' || state.mode === 'split') {
     canvas.innerHTML = markdownToHtml(doc.content);
+    void renderMathNodes(canvas);
     decorateCitationNodes(canvas, doc);
     appendCitationBibliography(canvas, doc);
   }
@@ -513,15 +515,17 @@ function decorateCitationNodes(canvas, doc) {
   const refs = citationLibraryFor(doc);
   const ids = [...citedReferenceIds(splitFrontmatter(doc.content).body)];
   const indexById = new Map(ids.map((id, index) => [id, index + 1]));
+  const previewStyle = doc.citationStyle || 'apa';
+  const styleInfo = state.cslStyleCatalog.find(style => style.key === previewStyle);
+  const numeric = styleInfo?.citationFormat === 'numeric' || /vancouver|ieee|nature|numeric/i.test(previewStyle);
   canvas.querySelectorAll('.pme-citation').forEach(node => {
     const source = decodeBase64Utf8(node.dataset.citation || '');
     const keys = citationKeys(source);
-    const numeric = /vancouver|ieee|nature|numeric/i.test(doc.citationStyle || '');
     const labels = keys.map(key => {
       const ref = refs.get(key);
       if (!ref) return `? ${key}`;
       if (numeric) return String(indexById.get(key) || 1);
-      return citationPreview(ref, doc.citationStyle || 'apa', indexById.get(key) || 1).replace(/^\((.*)\)$/, '$1');
+      return citationPreview(ref, previewStyle, indexById.get(key) || 1).replace(/^\((.*)\)$/, '$1');
     });
     const label = labels.length ? (source.startsWith('[') ? `[${labels.join(numeric ? ', ' : '; ')}]` : labels.join(numeric ? ', ' : '; ')) : source;
     node.textContent = label;
@@ -581,15 +585,7 @@ function openCitationManager(existingNode = null) {
   const existingSource = existingNode ? decodeBase64Utf8(existingNode.dataset.citation || '') : '';
   state.citationDialogSelected = new Set(citationKeys(existingSource));
   state.citationDialogStyle = doc.citationStyle || 'apa';
-  const styleOptions = [
-    ['apa', 'APA 7th edition · Author–date', 'Social sciences'],
-    ['chicago-author-date', 'Chicago author–date', 'Humanities'],
-    ['mla', 'MLA 9th edition', 'Humanities'],
-    ['harvard1', 'Harvard · Author–date', 'General'],
-    ['vancouver', 'Vancouver · Numeric', 'Medicine'],
-    ['ieee', 'IEEE · Numeric', 'Engineering'],
-    ['nature', 'Nature · Numeric', 'Science']
-  ];
+  const styleOptions = state.cslStyleCatalog.map(style => [style.key, style.title, style.group]);
   const yaml = splitFrontmatter(doc.content).yaml;
   const cslUrl = yaml.match(/^csl:\s*(.+)$/m)?.[1]?.trim().replace(/^['"]|['"]$/g, '') || '';
   dialog.innerHTML = `<form method="dialog" class="citation-dialog-form"><div class="dialog-head"><h2>${existingNode ? 'Edit citation' : 'Citation workspace'}</h2><button class="dialog-close" value="cancel" aria-label="Close">×</button></div><div class="dialog-content citation-dialog-content">
@@ -598,8 +594,8 @@ function openCitationManager(existingNode = null) {
     <div id="citation-reference-list" class="citation-reference-list"></div>
     <details class="citation-options" open><summary>Citation details</summary><div class="citation-fields"><label class="dialog-label">Prefix<input id="citation-prefix" placeholder="e.g. see"></label><label class="dialog-label">Locator<input id="citation-locator" placeholder="e.g. pp. 12–15"></label><label class="dialog-label">Suffix<input id="citation-suffix" placeholder="e.g. and emphasis added"></label><label class="check-option"><input type="checkbox" id="citation-suppress-author"> Suppress author (-@key)</label><label class="check-option"><input type="checkbox" id="citation-author-in-text"> Author-in-text form</label></div><button type="button" class="secondary-button" id="citation-build">Build Pandoc citation syntax from selected references</button></details>
     <label class="dialog-label">Pandoc citation syntax<textarea id="citation-source" class="citation-source-input" rows="2" spellcheck="false" placeholder="[@doe2024; @smith2022]">${escapeHtml(existingSource)}</textarea></label>
-    <div class="citation-style-fields"><label class="dialog-label">Approximate preview style<select id="citation-style">${styleOptions.map(([value,label,group]) => `<option value="${value}" ${value === state.citationDialogStyle ? 'selected' : ''}>${escapeHtml(label)} · ${escapeHtml(group)}</option>`).join('')}</select></label><label class="dialog-label">External CSL URL (optional)<input id="citation-csl-url" placeholder="https://…/style.csl" value="${escapeHtml(cslUrl)}"></label></div>
-    <p class="muted-copy">The style selector controls the editor's citation preview. An external CSL URL is recorded as Pandoc's <code>csl:</code> metadata; Pandoc resolves and applies that style when you convert the document.</p>
+    <div class="citation-style-fields"><label class="dialog-label">Built-in CSL style<select id="citation-style">${styleOptions.map(([value,label,group]) => `<option value="${value}" ${value === state.citationDialogStyle ? 'selected' : ''}>${escapeHtml(label)} · ${escapeHtml(group)}</option>`).join('')}</select></label><label class="dialog-label">External CSL URL (optional)<input id="citation-csl-url" placeholder="https://…/style.csl" value="${escapeHtml(cslUrl)}"></label></div>
+    <p class="muted-copy">The built-in CSL catalogue is bundled locally, but a citeproc engine is not yet bundled. The selected style is saved as editor metadata and currently drives only an approximate preview; it does not automatically set Pandoc's <code>csl:</code> field. Supply a resolvable CSL file path or URL in that field when converting with Pandoc.</p>
   </div><div class="dialog-actions"><button class="secondary-button" value="cancel">Cancel</button><button class="primary-button" value="save">${existingNode ? 'Update Citation' : 'Insert Citation'}</button></div></form>`;
   renderCitationReferenceList();
   dialog.showModal();
@@ -743,7 +739,7 @@ function openTextareaPrompt(title, label, initial, saveLabel, onSave) {
 function insertMath() {
   const doc = currentDoc(); if (!doc) return;
   state.pendingInsertion = captureInsertionTarget();
-  dialog.innerHTML = `<form method="dialog"><div class="dialog-head"><h2>Insert LaTeX math</h2><button class="dialog-close" value="cancel" aria-label="Close">×</button></div><div class="dialog-content"><label class="dialog-label">LaTeX source<textarea id="math-source" class="large-textarea" rows="7" placeholder="\\frac{a}{b} = c" spellcheck="false"></textarea></label><label class="check-option math-display-option"><input type="checkbox" id="math-display"> Display math (centered, on its own line)</label><p class="muted-copy">Use standard Pandoc dollar delimiters in Source mode. The visual preview renders common LaTeX constructs with browser-native MathML; unsupported commands remain visible in the source.</p></div><div class="dialog-actions"><button class="secondary-button" value="cancel">Cancel</button><button class="primary-button" value="save">Insert Math</button></div></form>`;
+  dialog.innerHTML = `<form method="dialog"><div class="dialog-head"><h2>Insert LaTeX math</h2><button class="dialog-close" value="cancel" aria-label="Close">×</button></div><div class="dialog-content"><label class="dialog-label">LaTeX source<textarea id="math-source" class="large-textarea" rows="7" placeholder="\\frac{a}{b} = c" spellcheck="false"></textarea></label><label class="check-option math-display-option"><input type="checkbox" id="math-display"> Display math (centered, on its own line)</label><p class="muted-copy">Use standard Pandoc dollar delimiters in Source mode. MathJax renders LaTeX locally in your browser. MathJax is bundled with the app, so rendering works offline after the app shell has been cached.</p></div><div class="dialog-actions"><button class="secondary-button" value="cancel">Cancel</button><button class="primary-button" value="save">Insert Math</button></div></form>`;
   dialog.showModal();
   dialog.addEventListener('close', () => {
     if (dialog.returnValue !== 'save') { state.pendingInsertion = null; return; }
@@ -923,7 +919,7 @@ function showAbout() {
   const repo = PROJECT_LINKS.repositoryUrl ? `<a href="${escapeHtml(PROJECT_LINKS.repositoryUrl)}" target="_blank" rel="noopener noreferrer">Project repository</a>` : '<span class="muted-copy">Repository link will be configured after repository creation.</span>';
   const docs = `<a href="${escapeHtml(PROJECT_LINKS.documentationUrl)}" target="_blank" rel="noopener noreferrer">README / documentation</a>`;
   const license = `<a href="${escapeHtml(PROJECT_LINKS.licenseUrl)}" target="_blank" rel="noopener noreferrer">GNU GPL v3.0 license</a>`;
-  openDialog('About Pandoc Markdown Editor', `<div class="about-mark"><span class="brand-mark large">P</span><div><strong>Pandoc Markdown Editor v1.1.0</strong><p>Browser-based editor for Pandoc Markdown.</p></div></div><dl class="about-details"><dt>Format</dt><dd>Pandoc Markdown</dd><dt>Version</dt><dd>1.1.0</dd><dt>Project</dt><dd>${repo}</dd><dt>Documentation</dt><dd>${docs}</dd><dt>License</dt><dd>${license}</dd><dt>Storage</dt><dd>Local browser storage</dd></dl>`, [{ label: 'Close', value: 'close', primary: true }]);
+  openDialog('About Pandoc Markdown Editor', `<div class="about-mark"><span class="brand-mark large">P</span><div><strong>Pandoc Markdown Editor v1.2.0</strong><p>Browser-based editor for Pandoc Markdown.</p></div></div><dl class="about-details"><dt>Format</dt><dd>Pandoc Markdown</dd><dt>Version</dt><dd>1.2.0</dd><dt>Project</dt><dd>${repo}</dd><dt>Documentation</dt><dd>${docs}</dd><dt>License</dt><dd>${license}</dd><dt>Storage</dt><dd>Local browser storage</dd></dl>`, [{ label: 'Close', value: 'close', primary: true }]);
 }
 
 function showShortcuts() {

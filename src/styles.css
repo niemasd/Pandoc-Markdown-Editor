@@ -192,9 +192,9 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-
 .pme-citation-unresolved { color: var(--warning); background: color-mix(in srgb, var(--warning) 10%, transparent); }
 .pme-math { display: inline-block; max-width: 100%; padding: 0 .08em; vertical-align: middle; cursor: pointer; }
 .pme-math:hover { outline: 1px dotted var(--accent); outline-offset: 3px; border-radius: 3px; }
-.pme-math math { font-family: math, "Cambria Math", serif; font-size: 1.04em; }
+.pme-math mjx-container { max-width: 100%; }
 .pme-math-display { display: block; overflow-x: auto; margin: 1.3em 0; padding: .65em .4em; text-align: center; }
-.pme-math-display math { display: block; margin: 0 auto; font-size: 1.15em; }
+.pme-math-display mjx-container[display="true"] { margin: 0 auto; }
 .math-fallback { color: var(--warning); font: .88em ui-monospace, monospace; white-space: pre-wrap; }
 .pme-footnote-ref { display: inline-block; margin: 0 .08em; padding: 0 .28em; border-radius: 4px; color: var(--accent-strong); background: var(--accent-soft); font-size: .7em; line-height: 1.45; vertical-align: super; cursor: pointer; }
 .pme-footnote-ref:hover { text-decoration: underline; }

@@ -11,6 +11,7 @@ await cp(path.join(root, 'src'), path.join(output, 'src'), { recursive: true });
 await cp(path.join(root, 'public'), output, { recursive: true });
 await copyFile(path.join(root, 'README.md'), path.join(output, 'README.md'));
 await copyFile(path.join(root, 'LICENSE'), path.join(output, 'LICENSE'));
+await copyFile(path.join(root, 'THIRD_PARTY_NOTICES.md'), path.join(output, 'THIRD_PARTY_NOTICES.md'));
 const htmlPath = path.join(output, 'index.html');
 const html = await readFile(htmlPath, 'utf8');
 await writeFile(htmlPath, html.replaceAll('href="./src/styles.css"', 'href="./src/styles.css"'), 'utf8');

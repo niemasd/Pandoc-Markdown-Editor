@@ -9,6 +9,22 @@
     <link rel="icon" href="./icon.svg" type="image/svg+xml" />
     <link rel="manifest" href="./manifest.webmanifest" />
     <link rel="stylesheet" href="./src/styles.css" />
+    <script>
+      window.MathJax = {
+        startup: { typeset: false },
+        loader: { load: ['[tex]/physics'] },
+        tex: {
+          packages: { '[+]': ['physics'] },
+          macros: {}
+        },
+        chtml: {
+          fontURL: './vendor/mathjax/es5/output/chtml/fonts/woff-v2',
+          matchFontHeight: false
+        },
+        options: { enableMenu: true }
+      };
+    </script>
+    <script defer id="mathjax-runtime" src="./vendor/mathjax/es5/tex-chtml-full.js" onload="this.dataset.loaded='true'" onerror="this.dataset.failed='true'"></script>
     <script type="module" src="./src/main.js"></script>
   </head>
   <body>

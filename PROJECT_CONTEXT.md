@@ -2,7 +2,7 @@
 
 > **Purpose:** This document carries the product decisions and implementation context into a future ChatGPT conversation. Read it before proposing changes or editing the code.
 >
-> **Application version:** 1.1.0 (citation, footnote, math, and image-conversion feature milestone; not feature-complete)
+> **Application version:** 1.2.0 (MathJax and CSL catalogue milestone; CSL processor still outstanding; not feature-complete)
 > **Specification status:** The product specification was reviewed and approved by the user before implementation.
 > **Hosting target:** GitHub Pages, static site, no backend.
 > **License:** GNU General Public License v3.0 (`GPL-3.0`).
@@ -46,7 +46,7 @@ The serialized Markdown document is the authoritative document format. The edito
 ## 3. Identity, version, and license
 
 - Application name: **Pandoc Markdown Editor**.
-- Initial version: **1.0.0**; feature milestone: **1.1.0**.
+- Initial version: **1.0.0**; feature milestones: **1.1.0** and **1.2.0**.
 - Version scheme: Semantic Versioning (MAJOR.MINOR.PATCH).
 - License: GNU GPL v3.0, SPDX identifier `GPL-3.0` (not `GPL-3.0-or-later`).
 - Root `LICENSE` should contain the standard GPL-3.0 text from GitHub's license chooser, verbatim, without personalized copyright-holder text.
@@ -350,6 +350,12 @@ Conventional source repository should contain source, `package.json`, lockfile, 
 
 No backend, login/accounts, cloud sync/storage, direct filesystem modification, editing original files in place, GitHub writeback, automated test suite, local CSL file import, embedded custom CSL XML editor, embedded non-image attachments, or automatic code-language detection.
 
+## Decisions confirmed after milestone 1.1.0
+
+- The user approved a **real offline CSL/citeproc processor** with a curated built-in style collection. Style-accurate in-editor citation and bibliography output is expected; approximate formatting is not the intended final state.
+- The user selected **MathJax** for local LaTeX rendering.
+- The user explicitly requires `PROJECT_CONTEXT.md` to be updated in every repository ZIP delivery.
+
 ## 20. Current repository and implementation status
 
 ### Current implementation architecture
@@ -368,6 +374,13 @@ The current source tree (see README for latest inventory) includes:
 public/
   icon.svg
   manifest.webmanifest
+  csl/
+    catalog.json
+    styles/ (15 CSL files)
+    locales/ (56 locale files)
+  vendor/mathjax/
+    LICENSE
+    es5/ (MathJax 3.2.1 TeX/CHTML component, Physics extension, and fonts)
   service-worker.js
 scripts/
   build.mjs
@@ -381,6 +394,7 @@ src/
   core/
     backup.js
     citations.js
+    csl-catalog.js
     footnotes.js
     history.js
     markdown.js
@@ -423,13 +437,23 @@ Build output is written to `dist/`. Node.js 20 or later is specified in the READ
 - Selective batch conversion of external Markdown image URLs into Base64 data URLs, including duplicate URL grouping, per-item status, size limits, and explicit CORS failure reporting.
 - Offline service-worker caching for the new modules.
 
+### Implemented in feature milestone 1.2.0
+
+- Replaced the hand-written MathML subset preview with a locally bundled MathJax 3.2.1 `tex-chtml-full` browser component using CommonHTML output and local WOFF font assets. The Physics extension is also bundled locally and enabled explicitly. MathJax 3.2.1 was the locally available distribution; the newer MathJax 4 line was not downloaded because outbound package access was unavailable. MathJax does not rely on a CDN; the service worker precaches the runtime, extension, font loader, and font files.
+- Preserved the original LaTeX source and Pandoc delimiters in the editor's non-editable math nodes; typeset output is regenerated from the stored source whenever the visual canvas is rebuilt.
+- Bundled 15 CSL style files and 56 CSL locale files locally, added a catalogue manifest and citation-workspace style selector using official style titles/categories, and precached the assets for offline use.
+- Added `THIRD_PARTY_NOTICES.md` with MathJax Apache 2.0 and CSL CC BY-SA 3.0 attribution/license information.
+- Updated application/cache version to 1.2.0.
+
+**Important citation limitation:** the build environment did not have citeproc-js or Citation.js installed, its npm cache did not contain either package, and outbound npm/GitHub package downloads failed. The CSL style and locale *data* are bundled, but a citeproc runtime has not been added. Existing in-canvas citation and bibliography formatting therefore remains simplified/approximate. Do not describe version 1.2.0 as having full CSL processing. The user has already approved integrating a true offline CSL processor; this remains a priority for the next milestone. A compatible runtime and license must be vendored and integrated before style-accurate preview can be claimed.
+
 ### Not yet implemented to the full approved specification
 
 - Comprehensive Pandoc Markdown parsing/serialization and preservation of every extension/attribute combination.
 - Robust structured editor engine, reliable selection mapping, full transactional model, and unified history across every operation.
 - Full syntax-highlighted source editor; structural split-view scroll mapping; all required shortcuts.
-- Full citeproc/CSL rendering and the complete built-in CSL style collection; complete BibTeX/BibLaTeX parsing including macro expansion and cross-reference resolution.
-- Full TeX/LaTeX rendering, including every environment, custom macro, and package extension.
+- A real citeproc/CSL runtime for style-accurate in-editor citation and bibliography rendering. (A curated collection of 15 CSL styles and 56 locale files is now bundled, but the processor itself is not.) Complete BibTeX/BibLaTeX parsing including macro expansion and cross-reference resolution.
+- Full TeX/LaTeX compatibility for every environment, custom macro, external package, and Pandoc math extension. MathJax 3.2.1 now covers a substantially wider TeX subset, including the local Physics extension, but is not a substitute for arbitrary external LaTeX packages.
 - Advanced table editing and complete Pandoc attributes editor.
 - Local-file/relative-path image resolution independent of the app's hosting origin.
 - Sandboxed raw HTML/LaTeX preview, advanced YAML validation, full formatting controls, and comprehensive accessibility/browser testing.
@@ -437,7 +461,11 @@ Build output is written to `dist/`. Node.js 20 or later is specified in the READ
 
 The current Markdown parser is still intentionally smaller than Pandoc. It is not a Pandoc implementation. Constructs it does not understand may be displayed as source placeholders only in common cases; do not assume reliable round-tripping for arbitrary Pandoc Markdown. Preserve original files and test against copies of important documents until comprehensive parser/serializer compatibility is implemented.
 
-### Validation for version 1.1.0
+### Validation for version 1.2.0
+
+Version 1.2.0 validation includes JavaScript syntax checks, a successful static build, verification that all 120 service-worker precache URLs exist (with no duplicates), XML parsing of all 15 CSL styles and 56 locale files, CSL catalogue/file consistency checks, and MathJax 3.2.1 typesetting smoke tests for fractions/summations, aligned display equations, matrices, Physics derivatives, chemical equations, and mathtools paired delimiters. A citation-decoration runtime bug caused by an undefined preview-style variable was corrected; numeric preview classification now uses the CSL catalogue metadata. Browser-based interactive testing remains incomplete in this environment. The citeproc processor is not integrated and therefore is not covered by validation.
+
+### Previous validation for version 1.1.0
 
 Re-ran JavaScript syntax checks for application and core modules, tested common BibTeX-to-CSL YAML conversion and YAML round-trip, tested citation key detection including citations in parenthetical form and exclusions in code/URLs, checked footnote extraction/update, checked MathML construction, and completed `npm run build`. Interactive end-to-end browser testing was not completed in this environment, so test the new dialogs and editing flows in current Chrome/Firefox/Safari before relying on them for critical documents.
 
