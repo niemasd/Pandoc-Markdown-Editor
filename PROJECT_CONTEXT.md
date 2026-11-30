@@ -2,7 +2,7 @@
 
 > **Purpose:** This document carries the product decisions and implementation context into a future ChatGPT conversation. Read it before proposing changes or editing the code.
 >
-> **Application version:** 1.3.0 (Math insertion normalization and service-worker refresh fixes; CSL processor still outstanding; not feature-complete)
+> **Application version:** 1.3.1 (inline math serialization hotfix; service-worker refresh fix; CSL processor still outstanding; not feature-complete)
 > **Specification status:** The product specification was reviewed and approved by the user before implementation.
 > **Hosting target:** GitHub Pages, static site, no backend.
 > **License:** GNU General Public License v3.0 (`GPL-3.0`).
@@ -369,7 +369,6 @@ The current source tree (see README for latest inventory) includes:
   dependabot.yml
   workflows/
     deploy.yml
-    release-website-zip.yml
     verify.yml
 public/
   icon.svg
@@ -448,16 +447,25 @@ Build output is written to `dist/`. Node.js 20 or later is specified in the READ
 **Important citation limitation:** the build environment did not have citeproc-js or Citation.js installed, its npm cache did not contain either package, and outbound npm/GitHub package downloads failed. The CSL style and locale *data* are bundled, but a citeproc runtime has not been added. Existing in-canvas citation and bibliography formatting therefore remains simplified/approximate. Do not describe version 1.2.0 as having full CSL processing. The user has already approved integrating a true offline CSL processor; this remains a priority for the next milestone. A compatible runtime and license must be vendored and integrated before style-accurate preview can be claimed.
 
 
+### Implemented in hotfix milestone 1.3.1
+
+- Fixed inline math inserted as a direct child of the WYSIWYG canvas. The block serializer previously traversed the node's visible fallback text instead of recognizing its `data-latex` payload, which discarded the `$` delimiters. The resulting raw `\frac{1}{2}` text was then parsed as ordinary Markdown/source text on the next render. The serializer now routes top-level inline math nodes through the same source-preserving inline serializer used for math nested in paragraphs.
+- Kept display-math serialization unchanged; display nodes continue to serialize as `$$` blocks (or the original `\[` / `\]` pair).
+- Added regression tests for both root-level inline math insertion and inline math nested within a paragraph.
+- Updated application/package/cache version to 1.3.1.
+
+**Validation:** `npm test` passes all five Node tests; JavaScript syntax checks and the static build pass. Browser-based testing remains deferred at the user's request.
+
 ### Implemented in feature milestone 1.3.0
 
 - Math insertion dialog normalizes a single outer wrapper (`$…$`, `$$…$$`, `\(…\)`, or `\[…\]`) and applies the selected output mode consistently. Inline insertion serializes as single-dollar math; display insertion serializes with `$$` on separate lines. Existing delimiters are not doubled. Editing math also normalizes pasted wrapper syntax.
-- Removed ellipsis characters from Insert-menu item labels.
-- Updated service worker cache version to 1.3.0. Precache installation now tolerates individual missing resources rather than failing the entire install; fetches use network-first with cached fallback, including navigation, to reduce stale HTML/application-module combinations on ordinary refresh while retaining offline fallback.
+- Removed ellipses from Insert-menu item labels.
+- Updated service worker cache version to 1.3.0. Precache installation tolerates individual missing resources rather than failing the entire install; fetches use network-first with cached fallback, including navigation, to reduce stale HTML/application-module combinations on ordinary refresh while retaining offline fallback.
 - Updated version labels, package metadata, README, and this handoff.
 
-**Validation:** automated Node tests cover plain LaTeX, all four wrapper types, whitespace trimming, and malformed/unmatched delimiters (3 test cases passed); JavaScript syntax checks and the static build passed. Browser testing intentionally remains deferred.
+**Validation:** the 1.3.0 milestone added three Node test cases for plain LaTeX, the four wrapper types, whitespace trimming, and malformed/unmatched delimiters; JavaScript syntax checks and the static build passed. Browser testing was deferred.
 
-**Citation engine status:** the approved offline citeproc integration remains outstanding. The attempted npm package retrieval timed out in this environment, and the available local citeproc-lua implementation is not a directly usable browser JavaScript runtime. No full CSL processor is claimed in this milestone.
+**Citation engine status:** the approved offline citeproc integration remains outstanding. The attempted npm package retrieval timed out in the 1.3.0 build environment, and the available local citeproc-lua implementation is not a directly usable browser JavaScript runtime. No full CSL processor is claimed in this milestone.
 
 ### Not yet implemented to the full approved specification
 

@@ -190,6 +190,11 @@ function serializeBlock(node) {
     const latex = decodeBase64Utf8(el.dataset.latex || ''); const delimiter = el.dataset.mathDelimiter || '$$';
     return delimiter === '\\[' ? `\\[\n${latex}\n\\]` : `$$\n${latex}\n$$`;
   }
+  // Inline math is normally serialized by serializeInline() while nested in
+  // a paragraph. Insert-at-end can also leave the math span as a direct child
+  // of the contenteditable root; without this branch the generic block
+  // serializer walks its fallback text and drops the required dollar signs.
+  if (el.classList.contains('pme-math')) return serializeInline(el);
   if (el.classList.contains('pme-footnotes')) return [...el.children].filter(child => child.dataset.footnoteDefinition).map(serializeBlock).join('\n');
   if (el.dataset.footnoteDefinition) {
     const id = el.dataset.footnoteDefinition; const note = decodeBase64Utf8(el.dataset.note || '');
