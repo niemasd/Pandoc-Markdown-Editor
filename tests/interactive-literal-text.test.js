@@ -73,7 +73,7 @@ test('Interactive paragraph text escapes Markdown block prefixes', () => {
   for (const [literal, expectedSource] of cases) {
     const source = htmlToMarkdown({ childNodes: [element('P', [textNode(literal)])] });
     assert.equal(source, expectedSource, 'source for ' + literal);
-    assert.match(markdownToHtml(source), /^<p>/, 'remains a paragraph: ' + literal);
+    assert.equal(markdownToHtml(source), '<p>' + literal.replace(/>/g, '&gt;') + '</p>', 'remains literal: ' + literal);
   }
 });
 
