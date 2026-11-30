@@ -29,6 +29,10 @@ The production-ready static files are written to `dist/`. Run `npm test` to exec
 5. Pull requests receive a build verification workflow.
 6. The application uses relative asset paths and can be hosted at a repository subpath. Dependabot checks npm metadata and GitHub Actions weekly; dependency auto-merge is not enabled.
 
+## Versioning
+
+`package.json` is the single source of truth for the application version. The header and About dialog read it directly, and the service worker derives its cache name from it. `package-lock.json` mirrors npm's required root-package metadata; use `npm version patch --no-git-tag-version` (or `minor`/`major`) to increment the version and update both npm files together. No app-code or service-worker version edits are needed.
+
 ## Architecture
 
 The application uses native browser APIs and modular JavaScript rather than a UI framework. MathJax and CSL data are local runtime assets. The only npm runtime dependency is the pinned `pandoc-wasm` package, which supplies the official Pandoc 3.9 WebAssembly binary and uses `@bjorn3/browser_wasi_shim` to provide the WASI environment. `npm ci` prepares browser-compatible files under the ignored `vendor/pandoc/` directory; the build copies those files into `dist/vendor/pandoc/`. No document content is sent to a conversion service.
