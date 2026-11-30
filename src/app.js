@@ -6,6 +6,9 @@ import { buildBackup, validateBackup } from './core/backup.js';
 import { DEFAULT_SETTINGS, mergeSettings, validateSettingsImport } from './core/settings.js';
 import { uid, downloadBlob, safeFilename, escapeHtml, encodeBase64Utf8, decodeBase64Utf8 } from './core/utils.js';
 import { PROJECT_LINKS } from './project-config.js';
+import { parseBibTeX, parseCslYaml, serializeCslYaml, extractCslYamlBlocks, replaceYamlTopLevelBlock, citationKeys, citedReferenceIds, citationPreview, formatReferenceSummary, buildPandocCitation } from './core/citations.js';
+import { extractFootnoteDefinitions, upsertFootnoteDefinition, nextFootnoteId } from './core/footnotes.js';
+import { mathNodeHtml, mathBlockToHtml } from './core/math.js';
 
 const $ = (selector, root = document) => root.querySelector(selector);
 const $$ = (selector, root = document) => [...root.querySelectorAll(selector)];
@@ -14,21 +17,24 @@ const fileInput = $('#file-input');
 const imageInput = $('#image-input');
 const backupInput = $('#backup-input');
 const settingsInput = $('#settings-input');
+const citationInput = $('#citation-input');
 
 const state = {
   documents: [], activeId: null, mode: 'interactive', settings: { ...DEFAULT_SETTINGS },
   focusMode: false, autosaveTimer: null, autosaveInProgress: false, lastSavedAt: null,
   storageAvailable: true, sidebarVisible: true, activePane: 'interactive',
-  appVersion: '1.0.0', findTerm: '', findReplace: false
+  appVersion: '1.1.0', findTerm: '', findReplace: false, pendingInsertion: null, citationDialogStyle: 'apa', citationDialogEditing: null
 };
 
 function currentDoc() { return state.documents.find(doc => doc.id === state.activeId) || null; }
 function makeDocument(content = '', filename = 'untitled.md') {
   const { yaml } = splitFrontmatter(content);
   const metadata = readCommonMetadata(yaml);
+  const references = parseCslYaml(yaml);
+  const styleMatch = yaml.match(/^markdown_editor_csl_style:\s*([^\n]+)/m);
   return {
     id: uid(), content, filename, title: metadata.title || filename.replace(/\.(md|markdown|txt)$/i, '') || 'Untitled',
-    dirty: false, lastDownloadedAt: null, history: createHistory(content), citationLibrary: [], createdAt: new Date().toISOString()
+    dirty: false, lastDownloadedAt: null, history: createHistory(content), citationLibrary: references, citationStyle: styleMatch ? styleMatch[1].replace(/^['\"]|['\"]$/g, '') : 'apa', createdAt: new Date().toISOString()
   };
 }
 
@@ -36,7 +42,7 @@ function makeShell() {
   $('#app').innerHTML = `
     <div class="application" id="application">
       <header class="topbar">
-        <div class="brand-lockup"><span class="brand-mark">P</span><span class="brand-name">Pandoc Markdown Editor</span><span class="version-tag">1.0.0</span></div>
+        <div class="brand-lockup"><span class="brand-mark">P</span><span class="brand-name">Pandoc Markdown Editor</span><span class="version-tag">1.1.0</span></div>
         <nav class="menu-bar" aria-label="Application menu">
           <button class="menu-trigger" data-menu="File">File</button>
           <button class="menu-trigger" data-menu="Edit">Edit</button>
@@ -114,7 +120,7 @@ const menuItems = {
   ],
   Edit: [['Undo', 'undo'], ['Redo', 'redo'], ['divider'], ['Find', 'find'], ['Find and Replace', 'replace'], ['Select All', 'selectall']],
   View: [['Interactive Mode', 'mode-interactive'], ['Source Mode', 'mode-source'], ['Side-by-Side Mode', 'mode-split'], ['divider'], ['Toggle Sidebar', 'sidebar'], ['Focus Mode', 'focus']],
-  Insert: [['Link', 'link'], ['Image', 'image'], ['Code Block', 'codeblock'], ['Table', 'table'], ['Horizontal Rule', 'hr'], ['divider'], ['Citation', 'citation'], ['Footnote', 'footnote'], ['Math', 'math']],
+  Insert: [['Link', 'link'], ['Image', 'image'], ['Code Block', 'codeblock'], ['Table', 'table'], ['Horizontal Rule', 'hr'], ['divider'], ['Citation…', 'citation'], ['Footnote…', 'footnote'], ['Math…', 'math']],
   Format: [['Bold', 'bold'], ['Italic', 'italic'], ['Underline', 'underline'], ['Strikethrough', 'strikeThrough'], ['Inline Code', 'code'], ['Block Quote', 'quote']],
   Tools: [['Convert All Images to Base64', 'convert-images'], ['Issues and Compatibility', 'issues'], ['Export Recovery Backup', 'backup-export'], ['Import Recovery Backup', 'backup-import']],
   Help: [['Keyboard Shortcuts', 'shortcuts'], ['About Pandoc Markdown Editor', 'about']],
@@ -177,6 +183,10 @@ function navigateToHeading(index) {
 function renderIssues() {
   const doc = currentDoc();
   const issues = doc ? findUnsupportedConstructs(doc.content) : [];
+  if (doc) {
+    const known = new Set([...(doc.citationLibrary || []).map(ref => ref.id), ...parseCslYaml(splitFrontmatter(doc.content).yaml).map(ref => ref.id)]);
+    for (const id of citedReferenceIds(splitFrontmatter(doc.content).body)) if (!known.has(id)) issues.push(`Citation @${id} has no matching CSL reference in this document or its temporary library.`);
+  }
   $('#issue-count').textContent = String(issues.length);
   $('#issue-count').classList.toggle('has-issues', issues.length > 0);
   return issues;
@@ -198,7 +208,11 @@ function renderDocument({ focus = false } = {}) {
   const { body } = splitFrontmatter(doc.content);
   const canvas = $('#document-canvas');
   const source = $('#source-editor');
-  if (focus || state.mode === 'interactive' || state.mode === 'split') canvas.innerHTML = markdownToHtml(doc.content);
+  if (focus || state.mode === 'interactive' || state.mode === 'split') {
+    canvas.innerHTML = markdownToHtml(doc.content);
+    decorateCitationNodes(canvas, doc);
+    appendCitationBibliography(canvas, doc);
+  }
   if (focus || state.mode === 'source' || state.mode === 'split') source.value = doc.content;
   $('#interactive-pane').hidden = state.mode === 'source';
   $('#source-pane').hidden = state.mode === 'interactive';
@@ -282,8 +296,18 @@ function activateDocument(id) {
   renderDocument({ focus: true });
 }
 
+function synchronizeCitedReferences(doc) {
+  if (!doc) return;
+  const { yaml, body } = splitFrontmatter(doc.content);
+  const library = new Map([...parseCslYaml(yaml), ...(doc.citationLibrary || [])].map(ref => [ref.id, ref]));
+  const nextYaml = embedCitedReferences(yaml, body, library);
+  const next = combineFrontmatter(nextYaml, body);
+  if (next !== doc.content) updateDocumentContent(doc, next, { coalesce: false });
+}
+
 function markdownDownload(doc = currentDoc()) {
   if (!doc) return;
+  synchronizeCitedReferences(doc);
   const meta = readCommonMetadata(splitFrontmatter(doc.content).yaml);
   const filename = safeFilename(meta.title || doc.filename || 'untitled.md');
   downloadBlob(new Blob([doc.content], { type: 'text/markdown;charset=utf-8' }), filename);
@@ -313,6 +337,7 @@ async function closeDocument(id = state.activeId) {
 
 function setMode(mode) {
   if (!['interactive', 'source', 'split'].includes(mode)) return;
+  if (state.mode === 'source' && mode !== 'source') synchronizeCitedReferences(currentDoc());
   state.mode = mode;
   renderDocument({ focus: true });
 }
@@ -338,7 +363,9 @@ function readVisualEditor() {
   if (!doc || state.mode === 'source') return;
   const body = htmlToMarkdown($('#document-canvas'));
   const { yaml } = splitFrontmatter(doc.content);
-  const content = combineFrontmatter(yaml, body);
+  const library = new Map([...parseCslYaml(yaml), ...(doc.citationLibrary || [])].map(ref => [ref.id, ref]));
+  const nextYaml = embedCitedReferences(yaml, body, library);
+  const content = combineFrontmatter(nextYaml, body);
   if (content !== doc.content) updateDocumentContent(doc, content, { coalesce: true });
   if (state.mode === 'split') $('#source-editor').value = content;
   updateSourceGutter();
@@ -422,6 +449,335 @@ function showToast(message, type = 'normal') {
   if (!toast) { toast = document.createElement('div'); toast.id = 'toast'; toast.className = 'toast'; document.body.append(toast); }
   toast.className = `toast ${type}`; toast.textContent = message; toast.classList.add('visible');
   clearTimeout(toast.hideTimer); toast.hideTimer = setTimeout(() => toast.classList.remove('visible'), 3000);
+}
+
+function captureInsertionTarget() {
+  const source = $('#source-editor');
+  if (state.mode === 'source' || (state.mode === 'split' && (state.activePane === 'source' || document.activeElement === source))) {
+    return { pane: 'source', start: source.selectionStart, end: source.selectionEnd };
+  }
+  const canvas = $('#document-canvas');
+  const selection = window.getSelection?.();
+  let range = null;
+  if (selection?.rangeCount && canvas.contains(selection.anchorNode)) range = selection.getRangeAt(0).cloneRange();
+  if (!range) {
+    range = document.createRange();
+    range.selectNodeContents(canvas);
+    range.collapse(false);
+  }
+  return { pane: 'visual', range };
+}
+
+function restoreInsertionRange(range) {
+  const canvas = $('#document-canvas');
+  const selection = window.getSelection?.();
+  if (!selection || !range) return;
+  try { canvas.focus(); selection.removeAllRanges(); selection.addRange(range); }
+  catch { selection.removeAllRanges(); const fallback = document.createRange(); fallback.selectNodeContents(canvas); fallback.collapse(false); selection.addRange(fallback); }
+}
+
+function setYamlScalar(yaml, key, value) {
+  const lines = String(yaml || '').split(/\r?\n/);
+  const escaped = key.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const index = lines.findIndex(line => new RegExp(`^${escaped}\\s*:`).test(line));
+  const next = `${key}: ${JSON.stringify(String(value))}`;
+  if (index >= 0) lines[index] = next;
+  else lines.push(next);
+  return lines.join('\n').replace(/^\n+|\n+$/g, '');
+}
+
+function citationLibraryFor(doc) {
+  const embedded = parseCslYaml(splitFrontmatter(doc.content).yaml);
+  const map = new Map();
+  for (const ref of embedded) map.set(ref.id, ref);
+  for (const ref of doc.citationLibrary || []) map.set(ref.id, ref);
+  return map;
+}
+
+function embedCitedReferences(yaml, body, library) {
+  const rawBlocks = extractCslYamlBlocks(yaml);
+  if (/^references\s*:/m.test(yaml) && !rawBlocks.size) return yaml; // Preserve an unsupported CSL YAML representation rather than deleting it.
+  const map = new Map(parseCslYaml(yaml).map(ref => [ref.id, ref]));
+  for (const [id, ref] of library) map.set(id, ref);
+  const blocks = [];
+  for (const id of citedReferenceIds(body)) {
+    if (rawBlocks.has(id)) { blocks.push(rawBlocks.get(id)); continue; }
+    const ref = map.get(id);
+    if (ref) blocks.push(serializeCslYaml([ref]).split('\n').slice(1).join('\n'));
+  }
+  const replacement = blocks.length ? `references:\n${blocks.join('\n')}` : '';
+  return replaceYamlTopLevelBlock(yaml, 'references', replacement);
+}
+
+function decorateCitationNodes(canvas, doc) {
+  const refs = citationLibraryFor(doc);
+  const ids = [...citedReferenceIds(splitFrontmatter(doc.content).body)];
+  const indexById = new Map(ids.map((id, index) => [id, index + 1]));
+  canvas.querySelectorAll('.pme-citation').forEach(node => {
+    const source = decodeBase64Utf8(node.dataset.citation || '');
+    const keys = citationKeys(source);
+    const numeric = /vancouver|ieee|nature|numeric/i.test(doc.citationStyle || '');
+    const labels = keys.map(key => {
+      const ref = refs.get(key);
+      if (!ref) return `? ${key}`;
+      if (numeric) return String(indexById.get(key) || 1);
+      return citationPreview(ref, doc.citationStyle || 'apa', indexById.get(key) || 1).replace(/^\((.*)\)$/, '$1');
+    });
+    const label = labels.length ? (source.startsWith('[') ? `[${labels.join(numeric ? ', ' : '; ')}]` : labels.join(numeric ? ', ' : '; ')) : source;
+    node.textContent = label;
+    node.title = keys.map(key => refs.has(key) ? formatReferenceSummary(refs.get(key)) : `Unresolved reference: ${key}`).join('\n');
+    node.classList.toggle('pme-citation-unresolved', keys.some(key => !refs.has(key)));
+  });
+}
+
+function appendCitationBibliography(canvas, doc) {
+  const refs = citationLibraryFor(doc);
+  const ids = [...citedReferenceIds(splitFrontmatter(doc.content).body)];
+  const cited = ids.map(id => refs.get(id)).filter(Boolean);
+  if (!cited.length) return;
+  const section = document.createElement('section');
+  section.className = 'pme-citation-bibliography';
+  section.dataset.generated = 'true';
+  section.contentEditable = 'false';
+  section.innerHTML = `<h2>References</h2>${cited.map(ref => `<div class="pme-bibliography-entry">${escapeHtml(formatReferenceSummary(ref))}</div>`).join('')}`;
+  canvas.append(section);
+}
+
+function renderCitationReferenceList() {
+  const list = $('#citation-reference-list');
+  if (!list) return;
+  const doc = currentDoc();
+  const refs = doc ? [...citationLibraryFor(doc).values()] : [];
+  const query = ($('#citation-search')?.value || '').toLowerCase().trim();
+  const visible = refs.filter(ref => [ref.id, ref.title, formatReferenceSummary(ref)].join(' ').toLowerCase().includes(query));
+  list.innerHTML = visible.length ? visible.map(ref => `<label class="citation-reference-option"><input type="checkbox" value="${escapeHtml(ref.id)}"><span><strong>${escapeHtml(ref.title || ref.id)}</strong><small>${escapeHtml(formatReferenceSummary(ref))}</small></span></label>`).join('') : '<p class="muted-copy">No matching references. Import a BibTeX file to add sources.</p>';
+  for (const input of list.querySelectorAll('input[type="checkbox"]')) {
+    input.checked = state.citationDialogSelected?.has(input.value) || false;
+    input.addEventListener('change', () => {
+      if (!state.citationDialogSelected) state.citationDialogSelected = new Set();
+      if (input.checked) state.citationDialogSelected.add(input.value); else state.citationDialogSelected.delete(input.value);
+    });
+  }
+}
+
+function buildCitationSourceFromDialog() {
+  const ids = [...(state.citationDialogSelected || [])];
+  if (!ids.length) { showToast('Select at least one reference.', 'warning'); return; }
+  const source = buildPandocCitation(ids, {
+    prefix: $('#citation-prefix').value,
+    locator: $('#citation-locator').value,
+    suffix: $('#citation-suffix').value,
+    suppressAuthor: $('#citation-suppress-author').checked,
+    authorInText: $('#citation-author-in-text').checked
+  });
+  $('#citation-source').value = source;
+}
+
+function openCitationManager(existingNode = null) {
+  const doc = currentDoc();
+  if (!doc) return;
+  state.pendingInsertion = captureInsertionTarget();
+  state.citationDialogEditing = existingNode;
+  const existingSource = existingNode ? decodeBase64Utf8(existingNode.dataset.citation || '') : '';
+  state.citationDialogSelected = new Set(citationKeys(existingSource));
+  state.citationDialogStyle = doc.citationStyle || 'apa';
+  const styleOptions = [
+    ['apa', 'APA 7th edition · Author–date', 'Social sciences'],
+    ['chicago-author-date', 'Chicago author–date', 'Humanities'],
+    ['mla', 'MLA 9th edition', 'Humanities'],
+    ['harvard1', 'Harvard · Author–date', 'General'],
+    ['vancouver', 'Vancouver · Numeric', 'Medicine'],
+    ['ieee', 'IEEE · Numeric', 'Engineering'],
+    ['nature', 'Nature · Numeric', 'Science']
+  ];
+  const yaml = splitFrontmatter(doc.content).yaml;
+  const cslUrl = yaml.match(/^csl:\s*(.+)$/m)?.[1]?.trim().replace(/^['"]|['"]$/g, '') || '';
+  dialog.innerHTML = `<form method="dialog" class="citation-dialog-form"><div class="dialog-head"><h2>${existingNode ? 'Edit citation' : 'Citation workspace'}</h2><button class="dialog-close" value="cancel" aria-label="Close">×</button></div><div class="dialog-content citation-dialog-content">
+    <div class="citation-workspace-toolbar"><p>References stay in this document's temporary local library. Only cited entries are embedded in the Markdown <code>references</code> metadata.</p><button type="button" class="secondary-button" id="citation-import">Import BibTeX…</button></div>
+    <label class="dialog-label">Search references<input id="citation-search" placeholder="Search by author, title, or citation key"></label>
+    <div id="citation-reference-list" class="citation-reference-list"></div>
+    <details class="citation-options" open><summary>Citation details</summary><div class="citation-fields"><label class="dialog-label">Prefix<input id="citation-prefix" placeholder="e.g. see"></label><label class="dialog-label">Locator<input id="citation-locator" placeholder="e.g. pp. 12–15"></label><label class="dialog-label">Suffix<input id="citation-suffix" placeholder="e.g. and emphasis added"></label><label class="check-option"><input type="checkbox" id="citation-suppress-author"> Suppress author (-@key)</label><label class="check-option"><input type="checkbox" id="citation-author-in-text"> Author-in-text form</label></div><button type="button" class="secondary-button" id="citation-build">Build Pandoc citation syntax from selected references</button></details>
+    <label class="dialog-label">Pandoc citation syntax<textarea id="citation-source" class="citation-source-input" rows="2" spellcheck="false" placeholder="[@doe2024; @smith2022]">${escapeHtml(existingSource)}</textarea></label>
+    <div class="citation-style-fields"><label class="dialog-label">Approximate preview style<select id="citation-style">${styleOptions.map(([value,label,group]) => `<option value="${value}" ${value === state.citationDialogStyle ? 'selected' : ''}>${escapeHtml(label)} · ${escapeHtml(group)}</option>`).join('')}</select></label><label class="dialog-label">External CSL URL (optional)<input id="citation-csl-url" placeholder="https://…/style.csl" value="${escapeHtml(cslUrl)}"></label></div>
+    <p class="muted-copy">The style selector controls the editor's citation preview. An external CSL URL is recorded as Pandoc's <code>csl:</code> metadata; Pandoc resolves and applies that style when you convert the document.</p>
+  </div><div class="dialog-actions"><button class="secondary-button" value="cancel">Cancel</button><button class="primary-button" value="save">${existingNode ? 'Update Citation' : 'Insert Citation'}</button></div></form>`;
+  renderCitationReferenceList();
+  dialog.showModal();
+  $('#citation-search').addEventListener('input', renderCitationReferenceList);
+  $('#citation-import').addEventListener('click', () => citationInput.click());
+  $('#citation-build').addEventListener('click', buildCitationSourceFromDialog);
+  $('#citation-style').addEventListener('change', event => { state.citationDialogStyle = event.target.value; });
+  dialog.addEventListener('close', () => {
+    const result = dialog.returnValue;
+    if (result !== 'save') { state.pendingInsertion = null; state.citationDialogEditing = null; return; }
+    const source = $('#citation-source')?.value.trim();
+    if (!source || !citationKeys(source).length) { showToast('Enter valid Pandoc citation syntax before inserting.', 'warning'); state.pendingInsertion = null; return; }
+    const current = currentDoc(); if (!current) return;
+    const style = $('#citation-style')?.value || 'apa';
+    const url = $('#citation-csl-url')?.value.trim() || '';
+    if (url) {
+      try { const parsed = new URL(url); if (!['http:', 'https:'].includes(parsed.protocol)) throw new Error('Only HTTP(S) CSL URLs are supported.'); }
+      catch (error) { showToast(error.message || 'Enter a valid HTTP(S) CSL URL.', 'warning'); state.pendingInsertion = null; return; }
+    }
+    current.citationStyle = style;
+    if (existingNode) {
+      existingNode.dataset.citation = encodeBase64Utf8(source);
+      const body = htmlToMarkdown($('#document-canvas'));
+      let nextYaml = splitFrontmatter(current.content).yaml;
+      nextYaml = embedCitedReferences(nextYaml, body, citationLibraryFor(current));
+      nextYaml = setYamlScalar(nextYaml, 'markdown_editor_csl_style', style);
+      nextYaml = url ? setYamlScalar(nextYaml, 'csl', url) : replaceYamlTopLevelBlock(nextYaml, 'csl', '');
+      updateDocumentContent(current, combineFrontmatter(nextYaml, body), { coalesce: false });
+      renderDocument({ focus: true });
+    } else {
+      applyEditorInsertion(source, `<span class="pme-citation" contenteditable="false" data-citation="${encodeBase64Utf8(source)}">${escapeHtml(source)}</span>`, body => body, { citationStyle: style, cslUrl: url, syncCitations: true });
+    }
+    state.pendingInsertion = null; state.citationDialogEditing = null;
+  }, { once: true });
+}
+
+async function importCitationFile() {
+  const file = citationInput.files?.[0];
+  citationInput.value = '';
+  const doc = currentDoc();
+  if (!file || !doc) return;
+  try {
+    const incoming = parseBibTeX(await file.text());
+    const library = citationLibraryFor(doc);
+    let added = 0; let duplicates = 0; let renamed = 0;
+    for (const ref of incoming) {
+      const existing = library.get(ref.id);
+      if (!existing) { library.set(ref.id, ref); added++; continue; }
+      if (JSON.stringify(existing) === JSON.stringify(ref)) { duplicates++; continue; }
+      let index = 2; let id = `${ref.id}_${index}`;
+      while (library.has(id)) id = `${ref.id}_${++index}`;
+      library.set(id, { ...ref, id }); added++; renamed++;
+    }
+    doc.citationLibrary = [...library.values()];
+    scheduleAutosave();
+    renderCitationReferenceList();
+    showToast(`Imported ${added} reference(s); ${duplicates} exact duplicate(s) skipped${renamed ? `; ${renamed} conflicting key(s) renamed` : ''}.`);
+  } catch (error) { showToast(`Could not import BibTeX: ${error.message}`, 'warning'); }
+}
+
+function applyEditorInsertion(markdown, html, transformBody = body => body, options = {}) {
+  const doc = currentDoc(); if (!doc) return;
+  const target = state.pendingInsertion || captureInsertionTarget();
+  const { yaml: originalYaml } = splitFrontmatter(doc.content);
+  let yaml = originalYaml;
+  let body;
+  if (target.pane === 'source') {
+    const input = $('#source-editor');
+    const start = Math.max(0, Math.min(target.start ?? input.selectionStart, doc.content.length));
+    const end = Math.max(start, Math.min(target.end ?? input.selectionEnd, doc.content.length));
+    const updated = doc.content.slice(0, start) + markdown + doc.content.slice(end);
+    body = splitFrontmatter(updated).body;
+    body = transformBody(body);
+    if (options.citationStyle) yaml = setYamlScalar(yaml, 'markdown_editor_csl_style', options.citationStyle);
+    if (options.cslUrl !== undefined) yaml = options.cslUrl ? setYamlScalar(yaml, 'csl', options.cslUrl) : replaceYamlTopLevelBlock(yaml, 'csl', '');
+    if (options.syncCitations) yaml = embedCitedReferences(yaml, body, citationLibraryFor(doc));
+    const next = combineFrontmatter(yaml, body);
+    updateDocumentContent(doc, next, { coalesce: false });
+    renderDocument({ focus: true });
+    const cursor = start + markdown.length;
+    $('#source-editor').setSelectionRange(Math.min(cursor, $('#source-editor').value.length), Math.min(cursor, $('#source-editor').value.length));
+    $('#source-editor').focus();
+    return;
+  }
+  restoreInsertionRange(target.range);
+  document.execCommand('insertHTML', false, html);
+  body = htmlToMarkdown($('#document-canvas'));
+  body = transformBody(body);
+  if (options.citationStyle) yaml = setYamlScalar(yaml, 'markdown_editor_csl_style', options.citationStyle);
+  if (options.cslUrl !== undefined) yaml = options.cslUrl ? setYamlScalar(yaml, 'csl', options.cslUrl) : replaceYamlTopLevelBlock(yaml, 'csl', '');
+  if (options.syncCitations) yaml = embedCitedReferences(yaml, body, citationLibraryFor(doc));
+  updateDocumentContent(doc, combineFrontmatter(yaml, body), { coalesce: false });
+  renderDocument({ focus: true });
+}
+
+function insertFootnote() {
+  const doc = currentDoc(); if (!doc) return;
+  state.pendingInsertion = captureInsertionTarget();
+  openTextareaPrompt('Insert footnote', 'Footnote text', '', 'Insert Footnote', value => {
+    if (!value.trim()) return;
+    const id = nextFootnoteId(doc.content);
+    applyEditorInsertion(`[^${id}]`, `<sup class="pme-footnote-ref" contenteditable="false" data-footnote-ref="${escapeHtml(id)}">${escapeHtml(id)}</sup>`, body => upsertFootnoteDefinition(body, id, value));
+    state.pendingInsertion = null;
+  });
+}
+
+function editFootnote(id) {
+  const doc = currentDoc(); if (!doc) return;
+  const { yaml, body } = splitFrontmatter(doc.content);
+  const note = extractFootnoteDefinitions(body).definitions.get(id) || '';
+  openTextareaPrompt(`Edit footnote ${id}`, 'Footnote text', note, 'Save Footnote', value => {
+    const nextBody = upsertFootnoteDefinition(body, id, value);
+    updateDocumentContent(doc, combineFrontmatter(yaml, nextBody), { coalesce: false });
+    renderDocument({ focus: true });
+  });
+}
+
+function editInlineFootnote(node) {
+  const doc = currentDoc(); if (!doc) return;
+  const original = decodeBase64Utf8(node.dataset.note || '');
+  openTextareaPrompt('Edit inline footnote', 'Footnote text', original, 'Save Footnote', value => {
+    node.dataset.note = encodeBase64Utf8(value);
+    const body = htmlToMarkdown($('#document-canvas'));
+    const yaml = splitFrontmatter(doc.content).yaml;
+    updateDocumentContent(doc, combineFrontmatter(yaml, body), { coalesce: false });
+    renderDocument({ focus: true });
+  });
+}
+
+function openTextareaPrompt(title, label, initial, saveLabel, onSave) {
+  dialog.innerHTML = `<form method="dialog"><div class="dialog-head"><h2>${escapeHtml(title)}</h2><button class="dialog-close" value="cancel" aria-label="Close">×</button></div><div class="dialog-content"><label class="dialog-label">${escapeHtml(label)}<textarea id="feature-textarea" class="large-textarea" rows="8" spellcheck="true">${escapeHtml(initial)}</textarea></label></div><div class="dialog-actions"><button class="secondary-button" value="cancel">Cancel</button><button class="primary-button" value="save">${escapeHtml(saveLabel)}</button></div></form>`;
+  dialog.showModal();
+  dialog.addEventListener('close', () => {
+    if (dialog.returnValue !== 'save') return;
+    const value = $('#feature-textarea')?.value ?? '';
+    onSave(value);
+  }, { once: true });
+  $('#feature-textarea').focus();
+}
+
+function insertMath() {
+  const doc = currentDoc(); if (!doc) return;
+  state.pendingInsertion = captureInsertionTarget();
+  dialog.innerHTML = `<form method="dialog"><div class="dialog-head"><h2>Insert LaTeX math</h2><button class="dialog-close" value="cancel" aria-label="Close">×</button></div><div class="dialog-content"><label class="dialog-label">LaTeX source<textarea id="math-source" class="large-textarea" rows="7" placeholder="\\frac{a}{b} = c" spellcheck="false"></textarea></label><label class="check-option math-display-option"><input type="checkbox" id="math-display"> Display math (centered, on its own line)</label><p class="muted-copy">Use standard Pandoc dollar delimiters in Source mode. The visual preview renders common LaTeX constructs with browser-native MathML; unsupported commands remain visible in the source.</p></div><div class="dialog-actions"><button class="secondary-button" value="cancel">Cancel</button><button class="primary-button" value="save">Insert Math</button></div></form>`;
+  dialog.showModal();
+  dialog.addEventListener('close', () => {
+    if (dialog.returnValue !== 'save') { state.pendingInsertion = null; return; }
+    const latex = $('#math-source')?.value.trim();
+    if (!latex) { state.pendingInsertion = null; return; }
+    const display = $('#math-display').checked;
+    const syntax = display ? `\n$$\n${latex}\n$$\n` : `$${latex}$`;
+    const html = display ? mathBlockToHtml(latex) : mathNodeHtml(latex, false, '$');
+    applyEditorInsertion(syntax, html);
+    state.pendingInsertion = null;
+  }, { once: true });
+  $('#math-source').focus();
+}
+
+function editMathNode(node) {
+  const doc = currentDoc(); if (!doc) return;
+  const original = decodeBase64Utf8(node.dataset.latex || '');
+  const delimiter = node.dataset.mathDelimiter || '$';
+  dialog.innerHTML = `<form method="dialog"><div class="dialog-head"><h2>Edit LaTeX source</h2><button class="dialog-close" value="cancel" aria-label="Close">×</button></div><div class="dialog-content"><label class="dialog-label">LaTeX source<textarea id="math-source" class="large-textarea" rows="7" spellcheck="false">${escapeHtml(original)}</textarea></label><label class="check-option math-display-option"><input type="checkbox" id="math-display" ${delimiter === '$$' || delimiter === '\\[' ? 'checked' : ''}> Display math</label></div><div class="dialog-actions"><button class="secondary-button" value="cancel">Cancel</button><button class="primary-button" value="save">Apply Math</button></div></form>`;
+  dialog.showModal();
+  dialog.addEventListener('close', () => {
+    if (dialog.returnValue !== 'save') return;
+    const latex = $('#math-source')?.value.trim(); if (!latex) return;
+    const display = $('#math-display').checked;
+    const nextNode = document.createElement(display ? 'div' : 'span');
+    nextNode.innerHTML = display ? mathBlockToHtml(latex, delimiter === '\\[' ? '\\[' : '$$') : mathNodeHtml(latex, false, delimiter === '\\(' ? '\\(' : '$');
+    const replacement = nextNode.firstElementChild;
+    node.replaceWith(replacement);
+    const body = htmlToMarkdown($('#document-canvas'));
+    const yaml = splitFrontmatter(doc.content).yaml;
+    updateDocumentContent(doc, combineFrontmatter(yaml, body), { coalesce: false });
+    renderDocument({ focus: true });
+  }, { once: true });
+  $('#math-source').focus();
 }
 
 function openYamlEditor() {
@@ -567,7 +923,7 @@ function showAbout() {
   const repo = PROJECT_LINKS.repositoryUrl ? `<a href="${escapeHtml(PROJECT_LINKS.repositoryUrl)}" target="_blank" rel="noopener noreferrer">Project repository</a>` : '<span class="muted-copy">Repository link will be configured after repository creation.</span>';
   const docs = `<a href="${escapeHtml(PROJECT_LINKS.documentationUrl)}" target="_blank" rel="noopener noreferrer">README / documentation</a>`;
   const license = `<a href="${escapeHtml(PROJECT_LINKS.licenseUrl)}" target="_blank" rel="noopener noreferrer">GNU GPL v3.0 license</a>`;
-  openDialog('About Pandoc Markdown Editor', `<div class="about-mark"><span class="brand-mark large">P</span><div><strong>Pandoc Markdown Editor v1.0.0</strong><p>Browser-based editor for Pandoc Markdown.</p></div></div><dl class="about-details"><dt>Format</dt><dd>Pandoc Markdown</dd><dt>Version</dt><dd>1.0.0</dd><dt>Project</dt><dd>${repo}</dd><dt>Documentation</dt><dd>${docs}</dd><dt>License</dt><dd>${license}</dd><dt>Storage</dt><dd>Local browser storage</dd></dl>`, [{ label: 'Close', value: 'close', primary: true }]);
+  openDialog('About Pandoc Markdown Editor', `<div class="about-mark"><span class="brand-mark large">P</span><div><strong>Pandoc Markdown Editor v1.1.0</strong><p>Browser-based editor for Pandoc Markdown.</p></div></div><dl class="about-details"><dt>Format</dt><dd>Pandoc Markdown</dd><dt>Version</dt><dd>1.1.0</dd><dt>Project</dt><dd>${repo}</dd><dt>Documentation</dt><dd>${docs}</dd><dt>License</dt><dd>${license}</dd><dt>Storage</dt><dd>Local browser storage</dd></dl>`, [{ label: 'Close', value: 'close', primary: true }]);
 }
 
 function showShortcuts() {
@@ -604,9 +960,67 @@ function replaceAll() {
 
 async function convertImagesToBase64() {
   const doc = currentDoc(); if (!doc) return;
-  const refs = [...doc.content.matchAll(/!\[([^\]]*)\]\(([^)\s]+)(?:\s+"([^"]*)")?\)/g)].filter(match => !match[2].startsWith('data:'));
-  if (!refs.length) { showToast('No external image references found.'); return; }
-  showToast(`Found ${refs.length} image reference(s). The batch conversion UI is not yet implemented.`, 'warning');
+  const refs = [...doc.content.matchAll(/!\[([^\]]*)\]\(([^)\s]+)(?:\s+"([^"]*)")?\)/g)]
+    .filter(match => !/^data:/i.test(match[2]));
+  const grouped = new Map();
+  for (const match of refs) {
+    const url = match[2];
+    if (!grouped.has(url)) grouped.set(url, { url, alts: new Set(), count: 0 });
+    const item = grouped.get(url); item.alts.add(match[1] || 'image'); item.count++;
+  }
+  const images = [...grouped.values()];
+  if (!images.length) { showToast('No external image references found.'); return; }
+  const imageRows = images.map((item, index) => `<label class="image-convert-row"><input type="checkbox" class="image-convert-check" value="${encodeBase64Utf8(item.url)}" checked><span class="image-convert-copy"><strong>${escapeHtml([...item.alts].slice(0, 2).join(' · '))}${item.alts.size > 2 ? ' …' : ''}</strong><small>${escapeHtml(item.url)}</small><small>${item.count} occurrence(s)</small></span><span class="image-convert-status" id="image-convert-status-${index}">Pending</span></label>`).join('');
+  dialog.innerHTML = `<form method="dialog"><div class="dialog-head"><h2>Convert external images to Base64</h2><button class="dialog-close" value="cancel" aria-label="Close">×</button></div><div class="dialog-content image-convert-content"><p class="muted-copy">Selected image URLs will be fetched and embedded as data URLs in the Markdown. Each distinct URL is fetched once. Remote servers must allow browser CORS access; failed URLs remain unchanged.</p><div class="image-convert-toolbar"><label class="check-option"><input type="checkbox" id="image-convert-all" checked> Select all</label><span>${images.length} distinct URL(s) · ${refs.length} occurrence(s)</span></div><div class="image-convert-list">${imageRows}</div><p class="muted-copy">Files larger than 20 MB or responses that are not images are skipped. Base64 data increases Markdown file size.</p><p id="image-convert-message" class="image-convert-message" aria-live="polite"></p></div><div class="dialog-actions"><button class="secondary-button" value="cancel">Close</button><button class="primary-button" type="button" id="image-convert-run">Convert selected</button></div></form>`;
+  dialog.showModal();
+  const selectAll = $('#image-convert-all');
+  selectAll.addEventListener('change', () => $$('.image-convert-check').forEach(input => { input.checked = selectAll.checked; }));
+  $$('.image-convert-check').forEach(input => input.addEventListener('change', () => {
+    selectAll.checked = $$('.image-convert-check').every(check => check.checked);
+  }));
+  $('#image-convert-run').addEventListener('click', async event => {
+    const button = event.currentTarget;
+    const selected = $$('.image-convert-check:checked').map(input => decodeBase64Utf8(input.value));
+    if (!selected.length) { $('#image-convert-message').textContent = 'Select at least one image URL.'; return; }
+    button.disabled = true; button.textContent = 'Converting…';
+    const conversion = new Map(); const failures = [];
+    let totalBytes = 0;
+    for (const url of selected) {
+      const row = images.find(item => item.url === url);
+      const index = images.indexOf(row);
+      const status = $(`#image-convert-status-${index}`);
+      if (status) status.textContent = 'Fetching…';
+      try {
+        const resolved = new URL(url, location.href);
+        if (!['http:', 'https:'].includes(resolved.protocol)) throw new Error('Only HTTP(S) images can be fetched.');
+        const response = await fetch(resolved.href, { mode: 'cors', credentials: 'omit', redirect: 'follow' });
+        if (!response.ok) throw new Error(`HTTP ${response.status}`);
+        const blob = await response.blob();
+        if (!blob.type.toLowerCase().startsWith('image/')) throw new Error(`Response is not an image (${blob.type || 'unknown content type'}).`);
+        if (blob.size > 20 * 1024 * 1024) throw new Error('Image exceeds the 20 MB limit.');
+        if (totalBytes + blob.size > 50 * 1024 * 1024) throw new Error('Batch exceeds the 50 MB total limit.');
+        const dataUrl = await fileToDataUrl(blob);
+        conversion.set(url, dataUrl); totalBytes += blob.size;
+        if (status) status.textContent = 'Converted';
+      } catch (error) {
+        failures.push({ url, message: error.message || 'Fetch failed' });
+        if (status) status.textContent = 'Failed';
+      }
+    }
+    if (conversion.size) {
+      const updated = doc.content.replace(/!\[([^\]]*)\]\(([^)\s]+)(?:\s+"([^"]*)")?\)/g, (whole, alt, url, title) => {
+        const dataUrl = conversion.get(url);
+        return dataUrl ? `![${alt}](${dataUrl}${title ? ` \"${title}\"` : ''})` : whole;
+      });
+      updateDocumentContent(doc, updated, { coalesce: false });
+      renderDocument({ focus: true });
+    }
+    const summary = `${conversion.size} URL(s) converted, ${failures.length} failed; ${totalBytes.toLocaleString()} bytes embedded.`;
+    $('#image-convert-message').textContent = failures.length ? `${summary} ${failures.slice(0, 3).map(item => `${item.url}: ${item.message}`).join(' · ')}` : summary;
+    showToast(summary, failures.length ? 'warning' : 'normal');
+    button.disabled = false; button.textContent = 'Convert selected';
+    if (!failures.length) dialog.close('done');
+  });
 }
 
 function handleAction(action) {
@@ -633,9 +1047,9 @@ function handleAction(action) {
     case 'codeblock': insertCodeBlock(); break;
     case 'table': insertTable(); break;
     case 'hr': executeCommand('hr'); break;
-    case 'citation': showToast('Citation workspace is planned; citation insertion is not yet implemented.', 'warning'); break;
-    case 'footnote': showToast('Footnote editing is not yet implemented. Existing syntax is preserved where possible.', 'warning'); break;
-    case 'math': showToast('Math source is preserved as a raw Pandoc construct in this build.', 'warning'); break;
+    case 'citation': openCitationManager(); break;
+    case 'footnote': insertFootnote(); break;
+    case 'math': insertMath(); break;
     case 'bold': case 'italic': case 'underline': case 'strikeThrough': case 'code': case 'quote': executeCommand(action); break;
     case 'convert-images': convertImagesToBase64(); break;
     case 'issues': openIssues(); break;
@@ -696,12 +1110,18 @@ function bindEvents() {
     else document.execCommand('formatBlock', false, 'p');
     readVisualEditor();
   });
+  $('#document-canvas').addEventListener('focus', () => { state.activePane = 'visual'; });
+  $('#source-editor').addEventListener('focus', () => { state.activePane = 'source'; });
   $('#document-canvas').addEventListener('input', readVisualEditor);
   $('#source-editor').addEventListener('input', readSourceEditor);
   $('#source-editor').addEventListener('scroll', () => { $('#source-gutter').scrollTop = $('#source-editor').scrollTop; });
   $('#document-canvas').addEventListener('scroll', () => {});
   $('#document-canvas').addEventListener('paste', handlePaste);
   $('#document-canvas').addEventListener('click', event => {
+    const citation = event.target.closest('.pme-citation'); if (citation) { event.preventDefault(); openCitationManager(citation); return; }
+    const footnoteRef = event.target.closest('[data-footnote-ref]'); if (footnoteRef) { event.preventDefault(); editFootnote(footnoteRef.dataset.footnoteRef); return; }
+    const footnoteDefinition = event.target.closest('[data-footnote-definition]'); if (footnoteDefinition) { editFootnote(footnoteDefinition.dataset.footnoteDefinition); return; }
+    const inlineFootnote = event.target.closest('.pme-footnote-inline'); if (inlineFootnote) { editInlineFootnote(inlineFootnote); return; }
     const link = event.target.closest('a[href]');
     if (link) { event.preventDefault(); const href = link.getAttribute('href'); if (href && href !== '#blocked-url') window.open(href, '_blank', 'noopener,noreferrer'); return; }
     const raw = event.target.closest('[data-raw]'); if (raw) editRawNode(raw);
@@ -710,6 +1130,7 @@ function bindEvents() {
   fileInput.addEventListener('change', () => { openFile(fileInput.files[0]); fileInput.value = ''; });
   imageInput.addEventListener('change', async () => { const file = imageInput.files[0]; if (!file) return; const data = await fileToDataUrl(file); insertImageMarkdown(file.name, data); imageInput.value = ''; });
   backupInput.addEventListener('change', () => { const file = backupInput.files[0]; if (file) importRecoveryBackup(file); backupInput.value = ''; });
+  citationInput.addEventListener('change', importCitationFile);
   settingsInput.addEventListener('change', async () => {
     const file = settingsInput.files[0]; if (!file) return;
     try {
@@ -826,13 +1247,6 @@ async function editRawNode(node) {
     readVisualEditor();
   }, { once: true });
 }
-async function editMathNode(node) {
-  const original = decodeBase64Utf8(node.dataset.latex || '');
-  const value = await askText('Edit LaTeX source', 'LaTeX', original);
-  if (value == null) return;
-  node.dataset.latex = encodeBase64Utf8(value); node.textContent = `$${value}$`; readVisualEditor();
-}
-
 async function initialize() {
   makeShell(); bindEvents();
   const [stored, preferences] = await Promise.all([loadSession().catch(error => { state.storageAvailable = false; showToast(`Browser recovery unavailable: ${error.message}`, 'warning'); return null; }), loadPreferences().catch(() => null)]);
@@ -840,7 +1254,7 @@ async function initialize() {
   const persistence = await requestPersistentStorage();
   if (persistence.supported && !persistence.persistent) $('#storage-status').textContent = 'Storage not persistent';
   if (stored?.documents?.length) {
-    state.documents = stored.documents.map(doc => ({ ...doc, history: doc.history || createHistory(doc.content) }));
+    state.documents = stored.documents.map(doc => ({ ...doc, citationLibrary: doc.citationLibrary || parseCslYaml(splitFrontmatter(doc.content).yaml), citationStyle: doc.citationStyle || 'apa', history: doc.history || createHistory(doc.content) }));
     state.activeId = state.documents.some(doc => doc.id === stored.activeId) ? stored.activeId : state.documents[0].id;
     state.mode = ['interactive','source','split'].includes(stored.mode) ? stored.mode : 'interactive';
     renderDocument({ focus: true });

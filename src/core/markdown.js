@@ -1,5 +1,8 @@
 import { escapeHtml, encodeBase64Utf8, decodeBase64Utf8, safeUrl } from './utils.js';
 import { splitFrontmatter } from './metadata.js';
+import { extractFootnoteDefinitions } from './footnotes.js';
+import { mathNodeHtml, mathBlockToHtml } from './math.js';
+import { makeCitationHtml } from './citations.js';
 
 const rawInline = value => `<span class="pme-raw-inline" contenteditable="false" data-raw="${encodeBase64Utf8(value)}">${escapeHtml(value)}</span>`;
 const rawBlock = value => `<div class="pme-raw-block" contenteditable="false" data-raw="${encodeBase64Utf8(value)}"><span class="raw-label">Preserved Pandoc source</span><code>${escapeHtml(value)}</code></div>`;
@@ -15,8 +18,13 @@ function inlineToHtml(input) {
   text = text.replace(/`([^`\n]+)`/g, (_, code) => stash(`<code>${escapeHtml(code)}</code>`));
   text = text.replace(/!\[([^\]]*)\]\(([^\s)]+)(?:\s+"([^"]*)")?\)/g, (_, alt, url, title) => stash(`<img src="${escapeHtml(safeUrl(url))}" alt="${escapeHtml(alt)}" ${title ? `title="${escapeHtml(title)}"` : ''}>`));
   text = text.replace(/\[([^\]]+)\]\(([^\s)]+)(?:\s+"([^"]*)")?\)/g, (_, label, url, title) => stash(`<a href="${escapeHtml(safeUrl(url))}" target="_blank" rel="noopener noreferrer" ${title ? `title="${escapeHtml(title)}"` : ''}>${inlineToHtml(label)}</a>`));
-  text = text.replace(/\$([^$\n]+)\$/g, (_, math) => stash(`<span class="pme-math" data-latex="${encodeBase64Utf8(math)}">$${escapeHtml(math)}$</span>`));
-  text = text.replace(/\[\^[^\]]+\]|\[@[^\]]+\]|\\[A-Za-z]+\b/g, value => stash(rawInline(value)));
+  text = text.replace(/\\\(([^\n]+?)\\\)/g, (_, math) => stash(mathNodeHtml(math, false, '\\(')));
+  text = text.replace(/\$([^$\n]+)\$/g, (_, math) => stash(mathNodeHtml(math, false, '$')));
+  text = text.replace(/\^\[([^\]]+)\]/g, (_, note) => stash(`<span class="pme-footnote-inline" contenteditable="false" data-note="${encodeBase64Utf8(note)}" title="Edit inline footnote">${escapeHtml(note)}</span>`));
+  text = text.replace(/\[\^([^\]]+)\]/g, (_, id) => stash(`<sup class="pme-footnote-ref" contenteditable="false" data-footnote-ref="${escapeHtml(id)}">${escapeHtml(id)}</sup>`));
+  text = text.replace(/\[[^\]\n]*@[^\]\n]+\]/g, value => stash(makeCitationHtml(value)));
+  text = text.replace(/(?<![\w\\])@(?:\{([^}]+)\}|([A-Za-z0-9_:.#$%&+?<>~/\-]+))/g, (value) => stash(makeCitationHtml(value)));
+  text = text.replace(/\\[A-Za-z]+\b/g, value => stash(rawInline(value)));
   text = escapeHtml(text);
   text = text.replace(/\*\*([^*\n]+)\*\*/g, '<strong>$1</strong>');
   text = text.replace(/__([^_\n]+)__/g, '<strong>$1</strong>');
@@ -41,7 +49,8 @@ function attrsToHtml(attrs) {
 }
 
 export function markdownToHtml(markdown = '') {
-  const { body } = splitFrontmatter(markdown);
+  const { body: rawBody } = splitFrontmatter(markdown);
+  const { body, definitions } = extractFootnoteDefinitions(rawBody);
   const lines = body.replace(/\r\n?/g, '\n').split('\n');
   const output = [];
   let i = 0;
@@ -62,11 +71,18 @@ export function markdownToHtml(markdown = '') {
       continue;
     }
 
-    if (/^\s*\$\$\s*$/.test(line)) {
-      const block = [line]; i++;
-      while (i < lines.length && !/^\s*\$\$\s*$/.test(lines[i])) block.push(lines[i++]);
-      if (i < lines.length) block.push(lines[i++]);
-      output.push(rawBlock(block.join('\n')));
+    const singleLineMath = line.match(/^\s*(\$\$)(.+?)\$\$\s*$/) || line.match(/^\s*(\\\[)(.+?)\\\]\s*$/);
+    if (singleLineMath) {
+      output.push(mathBlockToHtml(singleLineMath[2].trim(), singleLineMath[1]));
+      i++; continue;
+    }
+
+    if (/^\s*(\$\$|\\\[)\s*$/.test(line)) {
+      const opener = line.trim(); const closer = opener === '$$' ? '$$' : '\\]';
+      const block = []; i++;
+      while (i < lines.length && lines[i].trim() !== closer) block.push(lines[i++]);
+      if (i < lines.length) i++;
+      output.push(mathBlockToHtml(block.join('\n').trim(), opener));
       continue;
     }
 
@@ -133,6 +149,10 @@ export function markdownToHtml(markdown = '') {
     while (i < lines.length && lines[i].trim() && !/^(#{1,6}\s|```|~~~|\s*>|\s*[-+*]\s|\s*\d+[.)]\s|\s*:::+)/.test(lines[i])) paragraph.push(lines[i++]);
     output.push(`<p>${inlineToHtml(paragraph.join('\n').replace(/\n/g, ' '))}</p>`);
   }
+  if (definitions.size) {
+    const items = [...definitions.entries()].map(([id, note]) => `<div class="pme-footnote-definition" contenteditable="false" data-footnote-definition="${escapeHtml(id)}" data-note="${encodeBase64Utf8(note)}" id="footnote-${escapeHtml(id)}"><span class="footnote-label">${escapeHtml(id)}</span><span class="footnote-text">${inlineToHtml(note.replace(/\n/g, ' '))}</span></div>`).join('');
+    output.push(`<section class="pme-footnotes" contenteditable="false"><h3>Footnotes</h3>${items}</section>`);
+  }
   return output.join('\n');
 }
 
@@ -141,7 +161,13 @@ function serializeInline(node) {
   if (node.nodeType !== Node.ELEMENT_NODE) return '';
   const el = node;
   if (el.dataset.raw) return decodeBase64Utf8(el.dataset.raw);
-  if (el.classList.contains('pme-math')) return `$${decodeBase64Utf8(el.dataset.latex || '')}$`;
+  if (el.classList.contains('pme-citation')) return decodeBase64Utf8(el.dataset.citation || '');
+  if (el.classList.contains('pme-footnote-ref')) return `[^${el.dataset.footnoteRef || ''}]`;
+  if (el.classList.contains('pme-footnote-inline')) return `^[${decodeBase64Utf8(el.dataset.note || '')}]`;
+  if (el.classList.contains('pme-math')) {
+    const latex = decodeBase64Utf8(el.dataset.latex || ''); const delimiter = el.dataset.mathDelimiter || '$';
+    return delimiter === '\\(' ? `\\(${latex}\\)` : `$${latex}$`;
+  }
   if (el.tagName === 'BR') return '  \n';
   const inner = [...el.childNodes].map(serializeInline).join('');
   switch (el.tagName) {
@@ -160,6 +186,16 @@ function serializeBlock(node) {
   if (node.nodeType !== Node.ELEMENT_NODE) return '';
   const el = node;
   if (el.dataset.raw) return decodeBase64Utf8(el.dataset.raw);
+  if (el.classList.contains('pme-math-display')) {
+    const latex = decodeBase64Utf8(el.dataset.latex || ''); const delimiter = el.dataset.mathDelimiter || '$$';
+    return delimiter === '\\[' ? `\\[\n${latex}\n\\]` : `$$\n${latex}\n$$`;
+  }
+  if (el.classList.contains('pme-footnotes')) return [...el.children].filter(child => child.dataset.footnoteDefinition).map(serializeBlock).join('\n');
+  if (el.dataset.footnoteDefinition) {
+    const id = el.dataset.footnoteDefinition; const note = decodeBase64Utf8(el.dataset.note || '');
+    return `[^${id}]: ${note.split('\n').map((part, index) => index ? `\n    ${part}` : part).join('')}`;
+  }
+  if (el.dataset.generated) return '';
   const attrs = el.dataset.pandocAttrs ? ` ${decodeBase64Utf8(el.dataset.pandocAttrs)}` : '';
   const children = [...el.childNodes].map(child => serializeBlock(child)).filter(value => value !== '').join('\n');
   if (/^H[1-6]$/.test(el.tagName)) return `${'#'.repeat(Number(el.tagName[1]))} ${[...el.childNodes].map(serializeInline).join('')}${attrs}`;
@@ -192,10 +228,8 @@ export function findUnsupportedConstructs(markdown = '') {
   const issues = [];
   const patterns = [
     [/^\s*:::+/m, 'Fenced Divs are preserved as source placeholders.'],
-    [/^\s*\[\^[^\]]+\]:/m, 'Footnote definitions are preserved as source placeholders.'],
     [/^\s*\\begin\{/m, 'Raw LaTeX environments are preserved as source placeholders.'],
     [/^\s*<\/?[A-Za-z][\w:-]*(?:\s|>|\/)/m, 'Raw HTML is preserved as source; it is not executed in the editor.'],
-    [/\[@[A-Za-z0-9_:.+-]+/, 'Citation syntax is preserved; citation management is not yet implemented.'],
     [/<[^>]+>/, 'Some embedded markup may require source editing.']
   ];
   for (const [pattern, message] of patterns) if (pattern.test(markdown)) issues.push(message);

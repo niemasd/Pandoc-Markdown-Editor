@@ -6,7 +6,7 @@ export function buildBackup(session, exportedAt = new Date().toISOString()) {
     format: BACKUP_FORMAT,
     version: BACKUP_VERSION,
     exportedAt,
-    applicationVersion: '1.0.0',
+    applicationVersion: '1.1.0',
     session
   };
 }

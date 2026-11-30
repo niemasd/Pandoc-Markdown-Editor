@@ -2,7 +2,7 @@
 
 > **Purpose:** This document carries the product decisions and implementation context into a future ChatGPT conversation. Read it before proposing changes or editing the code.
 >
-> **Application version:** 1.0.0 (initial implementation milestone; not feature-complete)
+> **Application version:** 1.1.0 (citation, footnote, math, and image-conversion feature milestone; not feature-complete)
 > **Specification status:** The product specification was reviewed and approved by the user before implementation.
 > **Hosting target:** GitHub Pages, static site, no backend.
 > **License:** GNU General Public License v3.0 (`GPL-3.0`).
@@ -46,7 +46,7 @@ The serialized Markdown document is the authoritative document format. The edito
 ## 3. Identity, version, and license
 
 - Application name: **Pandoc Markdown Editor**.
-- Initial version: **1.0.0**.
+- Initial version: **1.0.0**; feature milestone: **1.1.0**.
 - Version scheme: Semantic Versioning (MAJOR.MINOR.PATCH).
 - License: GNU GPL v3.0, SPDX identifier `GPL-3.0` (not `GPL-3.0-or-later`).
 - Root `LICENSE` should contain the standard GPL-3.0 text from GitHub's license chooser, verbatim, without personalized copyright-holder text.
@@ -380,8 +380,11 @@ src/
   project-config.js
   core/
     backup.js
+    citations.js
+    footnotes.js
     history.js
     markdown.js
+    math.js
     metadata.js
     settings.js
     storage.js
@@ -410,23 +413,33 @@ Build output is written to `dist/`. Node.js 20 or later is specified in the READ
 - PWA manifest and offline application-shell caching.
 - GitHub Actions Pages deployment, PR build verification, Dependabot configuration.
 
+### Implemented in feature milestone 1.1.0
+
+- A document-scoped, browser-local citation library with common BibTeX import, duplicate detection, key-conflict suffixing, citation search, citation cluster insertion/editing, prefixes, locators, suffix text, author suppression, and author-in-text syntax.
+- CSL YAML serialization and parsing for the supported reference fields. References metadata is reconciled to citation keys when the document is edited visually, when leaving Source mode, and before Markdown download. Unused imported items remain in the temporary IndexedDB document session.
+- A citation preview selector with common author-date and numeric families, plus support for recording a supplied `csl:` URL in frontmatter. The in-editor preview is approximate and is not a citeproc/CSL engine.
+- Native Pandoc footnote definitions and references (`[^id]`) plus inline notes (`^[…]`), with click-to-edit controls.
+- Inline and display LaTeX nodes with exact source stored in Markdown delimiters and a dependency-free MathML preview for a common subset of TeX commands.
+- Selective batch conversion of external Markdown image URLs into Base64 data URLs, including duplicate URL grouping, per-item status, size limits, and explicit CORS failure reporting.
+- Offline service-worker caching for the new modules.
+
 ### Not yet implemented to the full approved specification
 
 - Comprehensive Pandoc Markdown parsing/serialization and preservation of every extension/attribute combination.
 - Robust structured editor engine, reliable selection mapping, full transactional model, and unified history across every operation.
 - Full syntax-highlighted source editor; structural split-view scroll mapping; all required shortcuts.
-- Full citation/CSL workspace and bibliography import.
-- Footnote UI and math rendering.
-- Advanced table editing and Pandoc attributes editor.
-- Complete image import-resolution and batch Base64 conversion workflow.
+- Full citeproc/CSL rendering and the complete built-in CSL style collection; complete BibTeX/BibLaTeX parsing including macro expansion and cross-reference resolution.
+- Full TeX/LaTeX rendering, including every environment, custom macro, and package extension.
+- Advanced table editing and complete Pandoc attributes editor.
+- Local-file/relative-path image resolution independent of the app's hosting origin.
 - Sandboxed raw HTML/LaTeX preview, advanced YAML validation, full formatting controls, and comprehensive accessibility/browser testing.
 - Production acceptance and extensive device/browser testing.
 
-The current Markdown parser is intentionally small. It is not a Pandoc implementation. Constructs it does not understand may be displayed as source placeholders only in common cases; do not assume reliable round-tripping for arbitrary Pandoc Markdown. Preserve original files and test against copies of important documents until comprehensive parser/serializer compatibility is implemented.
+The current Markdown parser is still intentionally smaller than Pandoc. It is not a Pandoc implementation. Constructs it does not understand may be displayed as source placeholders only in common cases; do not assume reliable round-tripping for arbitrary Pandoc Markdown. Preserve original files and test against copies of important documents until comprehensive parser/serializer compatibility is implemented.
 
-### Validation previously reported for the initial milestone
+### Validation for version 1.1.0
 
-The initial delivery reported successful `npm ci`, JavaScript syntax checks, core parser/metadata smoke checks, `npm run build`, and HTTP checks of generated static assets. Interactive end-to-end browser testing was not completed because the available headless browser environment blocked local-site navigation. Re-run validation in the current environment rather than treating old results as proof after code changes.
+Re-ran JavaScript syntax checks for application and core modules, tested common BibTeX-to-CSL YAML conversion and YAML round-trip, tested citation key detection including citations in parenthetical form and exclusions in code/URLs, checked footnote extraction/update, checked MathML construction, and completed `npm run build`. Interactive end-to-end browser testing was not completed in this environment, so test the new dialogs and editing flows in current Chrome/Firefox/Safari before relying on them for critical documents.
 
 ## 21. Recommended development priorities
 

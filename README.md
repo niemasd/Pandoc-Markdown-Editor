@@ -2,12 +2,12 @@
 
 A browser-based editor for Pandoc Markdown. The project is designed for static hosting on GitHub Pages, with local browser recovery and no application server.
 
-**Current application version:** 1.0.0 (initial implementation milestone)  
+**Current application version:** 1.1.0  
 **License:** GNU GPL v3.0 (`GPL-3.0`)
 
 ## Run locally
 
-Requires Node.js 20 or later. The project currently has no third-party npm runtime or build dependencies.
+Requires Node.js 20 or later. The project has no third-party npm runtime or build dependencies.
 
 ```bash
 npm ci
@@ -34,9 +34,7 @@ Pull requests receive a build verification workflow. Dependabot checks npm metad
 
 ## Current implementation status
 
-This is the first runnable implementation milestone, not yet full completion of the approved product specification.
-
-Implemented in this milestone:
+Implemented in version 1.1.0:
 
 - Static app shell and responsive desktop/tablet layout.
 - Interactive, Source, and Side-by-Side editing modes.
@@ -44,26 +42,33 @@ Implemented in this milestone:
 - YAML frontmatter preservation and basic title/author/date editing.
 - Multiple document tabs, local file open, URL open, Markdown entry, and Markdown download.
 - Browser IndexedDB session recovery, configurable autosave delay, and Ctrl/Cmd+S recovery snapshots.
-- Undo/redo snapshots, recovery backup export/import, settings export/import.
+- Undo/redo snapshots, recovery backup export/import, and settings export/import.
 - Basic search/replace, issue notices, browser spellcheck toggle, theme and typography preferences.
-- PWA manifest and offline application-shell caching.
+- **Citation workspace:** import BibTeX, search per-document references, construct/edit Pandoc citation syntax, select an in-editor preview style, and optionally set a CSL URL in `csl:` metadata. Exact duplicates are skipped; conflicting citation keys are preserved under a suffixed key rather than merged. Only references detected as cited are written to the document's CSL `references` YAML metadata. Unused imports remain in the temporary local workspace while the document session is open.
+- **Footnotes:** insert and click-to-edit standard Pandoc `[^id]` footnotes and `^[inline notes]`; definitions remain in Markdown source.
+- **Math:** insert and edit inline and display LaTeX using `$…$`, `\(…\)`, `$$…$$`, and `\[…\]`. The editor renders a dependency-free MathML preview for a common subset of LaTeX while preserving the original LaTeX source.
+- **Image conversion:** select external Markdown image URLs and batch-fetch them into Base64 data URLs. Duplicate URLs are fetched once. CORS-blocked, non-image, oversized, and failed responses remain unchanged and are reported.
+- PWA manifest and offline application-shell caching, including the new citation, footnote, and math modules.
 - GitHub Actions Pages deployment, PR build verification, and Dependabot configuration.
 
-Not yet implemented to the full specification:
+## Known limitations and not yet implemented to the full specification
 
-- Comprehensive Pandoc Markdown parsing/serialization and full preservation of every extension/attribute combination.
-- A structured editor engine with robust selection mapping, collaborative-grade transactions, and full unified editing history across every operation.
+- The citation style selector is an **approximate editor preview**, not a complete CSL processor. The app records a supplied `csl:` URL for Pandoc, but does not currently bundle the full CSL style repository or render every style exactly in-browser.
+- BibTeX import supports common entry types and fields, but is not a complete BibTeX/BibLaTeX implementation. In particular, complex macros, cross-references, and all BibLaTeX-specific fields are not fully resolved.
+- Math preview supports common LaTeX structures and commands, not the full TeX language or every math environment/package macro. The raw LaTeX source is preserved so it can be processed by Pandoc even when the visual preview is incomplete.
+- Batch image conversion depends on the remote image server allowing browser CORS access. It is limited to 20 MB per image and 50 MB per conversion batch.
+- Comprehensive Pandoc Markdown parsing/serialization and preservation of every extension/attribute combination.
+- A robust structured editor engine with reliable selection mapping and full unified transactional history across every operation.
 - Full syntax-highlighted source editor, structural split-view scroll mapping, and all listed keyboard shortcuts.
-- Full citations/CSL workspace, bibliography import, footnote UI, math rendering, advanced table editing, and Pandoc attributes editor.
-- Full image import-resolution and batch Base64 conversion workflows.
-- Advanced source HTML/LaTeX sandbox preview, advanced YAML validation, rich formatting controls, and comprehensive accessibility testing.
+- Advanced table editing and complete Pandoc attributes editor.
+- Sandboxed raw HTML/LaTeX preview, advanced YAML validation, full formatting controls, and comprehensive accessibility testing.
 - Extensive browser/device testing and a production acceptance pass.
 
-The initial Markdown parser is intentionally small. Constructs it does not understand are shown as source placeholders in common cases, but it is not a complete Pandoc parser. Keep original Markdown backups for important files and verify round-tripping before using this milestone for critical documents.
+The Markdown parser remains intentionally smaller than Pandoc. Constructs it does not understand may be shown as source placeholders, but this is not a complete Pandoc parser. Keep original Markdown backups for important files and verify round-tripping before using this editor for critical documents.
 
 ## Architecture
 
-The initial build uses native browser APIs and modular JavaScript modules rather than a UI framework or runtime dependency bundle. This minimizes external code, keeps the deployed app self-contained, and simplifies offline operation. The build script copies the static source tree into `dist/`; no transpilation or bundling is currently required.
+The application uses native browser APIs and modular JavaScript rather than a UI framework or third-party runtime bundle. This keeps the deployed app self-contained and supports offline operation. The build script copies the static source tree into `dist/`; no transpilation or bundling is required.
 
 Key directories:
 
@@ -83,10 +88,14 @@ src/
   app.js
   main.js
   styles.css
+  project-config.js
   core/
     backup.js
+    citations.js
+    footnotes.js
     history.js
     markdown.js
+    math.js
     metadata.js
     settings.js
     storage.js
@@ -95,7 +104,7 @@ src/
 
 ## Privacy and storage
 
-Documents and recovery data are stored in the current browser profile using IndexedDB. Markdown downloads and recovery backups are created only when the user requests them. Opening a remote Markdown URL requires a network connection and may be restricted by the remote server's CORS policy. No analytics or telemetry is included.
+Documents and recovery data are stored in the current browser profile using IndexedDB. Temporary citation libraries are stored as part of the open document session; only cited references are embedded in the downloaded Markdown. Markdown downloads and recovery backups are created only when the user requests them. Opening a remote Markdown URL or converting remote images requires a network connection and may be restricted by the remote server's CORS policy. No analytics or telemetry is included.
 
 ## License
 

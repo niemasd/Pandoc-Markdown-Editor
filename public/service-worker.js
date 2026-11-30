@@ -1,5 +1,5 @@
-const CACHE_NAME = 'pme-shell-v1.0.0';
-const APP_SHELL = ['./', './index.html', './src/main.js', './src/app.js', './src/styles.css', './src/core/utils.js', './src/core/metadata.js', './src/core/markdown.js', './src/core/history.js', './src/core/storage.js', './src/core/backup.js', './src/core/settings.js', './src/project-config.js', './manifest.webmanifest', './icon.svg', './README.md', './LICENSE'];
+const CACHE_NAME = 'pme-shell-v1.1.0';
+const APP_SHELL = ['./', './index.html', './src/main.js', './src/app.js', './src/styles.css', './src/core/utils.js', './src/core/metadata.js', './src/core/markdown.js', './src/core/citations.js', './src/core/footnotes.js', './src/core/math.js', './src/core/history.js', './src/core/storage.js', './src/core/backup.js', './src/core/settings.js', './src/project-config.js', './manifest.webmanifest', './icon.svg', './README.md', './LICENSE'];
 
 self.addEventListener('install', event => {
   event.waitUntil(caches.open(CACHE_NAME).then(cache => cache.addAll(APP_SHELL)).then(() => self.skipWaiting()));
