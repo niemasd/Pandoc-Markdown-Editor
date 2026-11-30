@@ -7,7 +7,8 @@ import { DEFAULT_SETTINGS, mergeSettings, validateSettingsImport } from './core/
 import { uid, downloadBlob, safeFilename, escapeHtml, encodeBase64Utf8, decodeBase64Utf8 } from './core/utils.js';
 import { PROJECT_LINKS } from './project-config.js';
 import { parseBibTeX, parseCslYaml, serializeCslYaml, extractCslYamlBlocks, replaceYamlTopLevelBlock, citationKeys, citedReferenceIds, citationPreview, formatReferenceSummary, filterCitationReferences, buildPandocCitation } from './core/citations.js';
-import { resolveCitationSourceForSave } from './core/citation-edit.js';
+import { resolveCitationSourceForSave, citationInsertionWasSerialized } from './core/citation-edit.js';
+import { insertFragmentAtRange } from './core/dom-insertion.js';
 import { extractFootnoteDefinitions, upsertFootnoteDefinition, nextFootnoteId } from './core/footnotes.js';
 import { mathNodeHtml, mathBlockToHtml, renderMathNodes, normalizeMathSource } from './core/math.js';
 import { CSL_STYLE_CATALOG } from './core/csl-catalog.js';
@@ -25,7 +26,7 @@ const state = {
   documents: [], activeId: null, mode: 'interactive', settings: { ...DEFAULT_SETTINGS },
   focusMode: false, autosaveTimer: null, autosaveInProgress: false, lastSavedAt: null, cslStyleCatalog: CSL_STYLE_CATALOG,
   storageAvailable: true, sidebarVisible: true, activePane: 'interactive',
-  appVersion: '1.3.5', findTerm: '', findReplace: false, pendingInsertion: null, citationDialogStyle: 'apa', citationDialogEditing: null, citationDialogOriginalSelection: [], citationDialogSourceManuallyEdited: false, citationDialogSyntaxOptionsChanged: false
+  appVersion: '1.3.6', findTerm: '', findReplace: false, pendingInsertion: null, citationDialogStyle: 'apa', citationDialogEditing: null, citationDialogOriginalSelection: [], citationDialogSourceManuallyEdited: false, citationDialogSyntaxOptionsChanged: false
 };
 
 function currentDoc() { return state.documents.find(doc => doc.id === state.activeId) || null; }
@@ -44,7 +45,7 @@ function makeShell() {
   $('#app').innerHTML = `
     <div class="application" id="application">
       <header class="topbar">
-        <div class="brand-lockup"><span class="brand-mark">P</span><span class="brand-name">Pandoc Markdown Editor</span><span class="version-tag">1.3.5</span></div>
+        <div class="brand-lockup"><span class="brand-mark">P</span><span class="brand-name">Pandoc Markdown Editor</span><span class="version-tag">1.3.6</span></div>
         <nav class="menu-bar" aria-label="Application menu">
           <button class="menu-trigger" data-menu="File">File</button>
           <button class="menu-trigger" data-menu="Edit">Edit</button>
@@ -482,14 +483,6 @@ function captureInsertionTarget() {
   return { pane: 'visual', range };
 }
 
-function restoreInsertionRange(range) {
-  const canvas = $('#document-canvas');
-  const selection = window.getSelection?.();
-  if (!selection || !range) return;
-  try { canvas.focus(); selection.removeAllRanges(); selection.addRange(range); }
-  catch { selection.removeAllRanges(); const fallback = document.createRange(); fallback.selectNodeContents(canvas); fallback.collapse(false); selection.addRange(fallback); }
-}
-
 function setYamlScalar(yaml, key, value) {
   const lines = String(yaml || '').split(/\r?\n/);
   const escaped = key.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -637,7 +630,6 @@ function saveCitationDialog(existingNode = null) {
     }
   }
 
-  current.citationStyle = style;
   if (existingNode) {
     const canvas = $('#document-canvas');
     if (!canvas.contains(existingNode)) {
@@ -651,9 +643,12 @@ function saveCitationDialog(existingNode = null) {
     nextYaml = setYamlScalar(nextYaml, 'markdown_editor_csl_style', style);
     nextYaml = url ? setYamlScalar(nextYaml, 'csl', url) : replaceYamlTopLevelBlock(nextYaml, 'csl', '');
     updateDocumentContent(current, combineFrontmatter(nextYaml, body), { coalesce: false });
+    current.citationStyle = style;
     renderDocument({ focus: true });
   } else {
-    applyEditorInsertion(source, `<span class="pme-citation" contenteditable="false" data-citation="${encodeBase64Utf8(source)}">${escapeHtml(source)}</span>`, body => body, { citationStyle: style, cslUrl: url, syncCitations: true });
+    const inserted = applyEditorInsertion(source, `<span class="pme-citation" contenteditable="false" data-citation="${encodeBase64Utf8(source)}">${escapeHtml(source)}</span>`, body => body, { citationStyle: style, cslUrl: url, syncCitations: true, expectedCitationKeys: citationKeys(source) });
+    if (!inserted) return false;
+    current.citationStyle = style;
   }
   return true;
 }
@@ -753,6 +748,27 @@ async function importCitationFile() {
   } catch (error) { showToast(`Could not import BibTeX: ${error.message}`, 'warning'); }
 }
 
+function insertHtmlAtCanvasRange(canvas, savedRange, html) {
+  let range = savedRange?.cloneRange?.() || null;
+  if (!range || !canvas.contains(range.startContainer)) {
+    range = document.createRange();
+    range.selectNodeContents(canvas);
+    range.collapse(false);
+  }
+  let fragment;
+  try {
+    fragment = range.createContextualFragment(html);
+  } catch {
+    const template = document.createElement('template');
+    template.innerHTML = html;
+    fragment = template.content;
+  }
+  if (!fragment?.childNodes?.length) return false;
+  canvas.focus();
+  const selection = window.getSelection?.();
+  return insertFragmentAtRange(canvas, range, fragment, selection, () => document.createRange());
+}
+
 function applyEditorInsertion(markdown, html, transformBody = body => body, options = {}) {
   const doc = currentDoc(); if (!doc) return;
   const target = state.pendingInsertion || captureInsertionTarget();
@@ -763,9 +779,14 @@ function applyEditorInsertion(markdown, html, transformBody = body => body, opti
     const input = $('#source-editor');
     const start = Math.max(0, Math.min(target.start ?? input.selectionStart, doc.content.length));
     const end = Math.max(start, Math.min(target.end ?? input.selectionEnd, doc.content.length));
+    const originalBody = splitFrontmatter(doc.content).body;
     const updated = doc.content.slice(0, start) + markdown + doc.content.slice(end);
     body = splitFrontmatter(updated).body;
     body = transformBody(body);
+    if (options.expectedCitationKeys?.length && !citationInsertionWasSerialized(originalBody, body, markdown)) {
+      showToast(`The citation could not be inserted into the source document (${options.expectedCitationKeys.map(key => `@${key}`).join(', ')}). Check the editor selection and try again.`, 'warning');
+      return false;
+    }
     if (options.citationStyle) yaml = setYamlScalar(yaml, 'markdown_editor_csl_style', options.citationStyle);
     if (options.cslUrl !== undefined) yaml = options.cslUrl ? setYamlScalar(yaml, 'csl', options.cslUrl) : replaceYamlTopLevelBlock(yaml, 'csl', '');
     if (options.syncCitations) yaml = embedCitedReferences(yaml, body, citationLibraryFor(doc));
@@ -775,17 +796,27 @@ function applyEditorInsertion(markdown, html, transformBody = body => body, opti
     const cursor = start + markdown.length;
     $('#source-editor').setSelectionRange(Math.min(cursor, $('#source-editor').value.length), Math.min(cursor, $('#source-editor').value.length));
     $('#source-editor').focus();
-    return;
+    return true;
   }
-  restoreInsertionRange(target.range);
-  document.execCommand('insertHTML', false, html);
-  body = htmlToMarkdown($('#document-canvas'));
+  const canvas = $('#document-canvas');
+  const originalBody = htmlToMarkdown(canvas);
+  const inserted = insertHtmlAtCanvasRange(canvas, target.range, html);
+  if (!inserted) {
+    showToast('The insertion point could not be restored. Place the cursor in the document and try again.', 'warning');
+    return false;
+  }
+  body = htmlToMarkdown(canvas);
   body = transformBody(body);
+  if (options.expectedCitationKeys?.length && !citationInsertionWasSerialized(originalBody, body, markdown)) {
+    showToast(`The citation could not be serialized into the document (${options.expectedCitationKeys.map(key => `@${key}`).join(', ')}). Try placing the cursor in editable document text and inserting again.`, 'warning');
+    return false;
+  }
   if (options.citationStyle) yaml = setYamlScalar(yaml, 'markdown_editor_csl_style', options.citationStyle);
   if (options.cslUrl !== undefined) yaml = options.cslUrl ? setYamlScalar(yaml, 'csl', options.cslUrl) : replaceYamlTopLevelBlock(yaml, 'csl', '');
   if (options.syncCitations) yaml = embedCitedReferences(yaml, body, citationLibraryFor(doc));
   updateDocumentContent(doc, combineFrontmatter(yaml, body), { coalesce: false });
   renderDocument({ focus: true });
+  return true;
 }
 
 function insertFootnote() {
@@ -1016,7 +1047,7 @@ function showAbout() {
   const repo = PROJECT_LINKS.repositoryUrl ? `<a href="${escapeHtml(PROJECT_LINKS.repositoryUrl)}" target="_blank" rel="noopener noreferrer">Project repository</a>` : '<span class="muted-copy">Repository link will be configured after repository creation.</span>';
   const docs = `<a href="${escapeHtml(PROJECT_LINKS.documentationUrl)}" target="_blank" rel="noopener noreferrer">README / documentation</a>`;
   const license = `<a href="${escapeHtml(PROJECT_LINKS.licenseUrl)}" target="_blank" rel="noopener noreferrer">GNU GPL v3.0 license</a>`;
-  openDialog('About Pandoc Markdown Editor', `<div class="about-mark"><span class="brand-mark large">P</span><div><strong>Pandoc Markdown Editor v1.3.5</strong><p>Browser-based editor for Pandoc Markdown.</p></div></div><dl class="about-details"><dt>Format</dt><dd>Pandoc Markdown</dd><dt>Version</dt><dd>1.3.5</dd><dt>Project</dt><dd>${repo}</dd><dt>Documentation</dt><dd>${docs}</dd><dt>License</dt><dd>${license}</dd><dt>Storage</dt><dd>Local browser storage</dd></dl>`, [{ label: 'Close', value: 'close', primary: true }]);
+  openDialog('About Pandoc Markdown Editor', `<div class="about-mark"><span class="brand-mark large">P</span><div><strong>Pandoc Markdown Editor v1.3.6</strong><p>Browser-based editor for Pandoc Markdown.</p></div></div><dl class="about-details"><dt>Format</dt><dd>Pandoc Markdown</dd><dt>Version</dt><dd>1.3.6</dd><dt>Project</dt><dd>${repo}</dd><dt>Documentation</dt><dd>${docs}</dd><dt>License</dt><dd>${license}</dd><dt>Storage</dt><dd>Local browser storage</dd></dl>`, [{ label: 'Close', value: 'close', primary: true }]);
 }
 
 function showShortcuts() {

@@ -52,3 +52,22 @@ test('changing the citation style persists document metadata and rerenders previ
   assert.match(save, /setYamlScalar\(nextYaml, 'markdown_editor_csl_style', style\)/);
   assert.match(save, /renderDocument\(\{ focus: true \}\)/);
 });
+
+test('visual insertion uses the Range API, not execCommand insertHTML', () => {
+  const start = app.indexOf('function insertHtmlAtCanvasRange(');
+  const end = app.indexOf('\nfunction applyEditorInsertion(', start);
+  const helper = app.slice(start, end);
+  assert.match(helper, /createContextualFragment\(html\)/);
+  assert.match(helper, /insertFragmentAtRange\(/);
+  assert.doesNotMatch(helper, /execCommand\(['"]insertHTML/);
+});
+
+test('citation insertion verifies selected citation keys before writing style metadata', () => {
+  const start = app.indexOf('function applyEditorInsertion(');
+  const end = app.indexOf('\nfunction insertFootnote()', start);
+  const insertion = app.slice(start, end);
+  assert.match(insertion, /expectedCitationKeys\?\.length/);
+  assert.match(insertion, /citationInsertionWasSerialized\(originalBody, body, markdown\)/);
+  assert.ok(insertion.indexOf('citationInsertionWasSerialized') < insertion.indexOf("setYamlScalar(yaml, 'markdown_editor_csl_style'"));
+  assert.match(insertion, /return false;/);
+});

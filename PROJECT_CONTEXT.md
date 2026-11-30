@@ -2,7 +2,7 @@
 
 > **Purpose:** This document carries the product decisions and implementation context into a future ChatGPT conversation. Read it before proposing changes or editing the code.
 >
-> **Application version:** 1.3.5 (citation insert/update action regression fix; citation edit/update workflow fix; citation reference-results visibility hotfix; inline math serialization and service-worker refresh fixes; CSL processor still outstanding; not feature-complete)
+> **Application version:** 1.3.6 (citation insertion Range-API hotfix; citation insert/update action regression fix; citation edit/update workflow fix; citation reference-results visibility hotfix; inline math serialization and service-worker refresh fixes; CSL processor still outstanding; not feature-complete)
 > **Specification status:** The product specification was reviewed and approved by the user before implementation.
 > **Hosting target:** GitHub Pages, static site, no backend.
 > **License:** GNU General Public License v3.0 (`GPL-3.0`).
@@ -449,6 +449,17 @@ Build output is written to `dist/`. Node.js 20 or later is specified in the READ
 
 **Important citation limitation:** the build environment did not have citeproc-js or Citation.js installed, its npm cache did not contain either package, and outbound npm/GitHub package downloads failed. The CSL style and locale *data* are bundled, but a citeproc runtime has not been added. Existing in-canvas citation and bibliography formatting therefore remains simplified/approximate. Do not describe version 1.2.0 as having full CSL processing. The user has already approved integrating a true offline CSL processor; this remains a priority for the next milestone. A compatible runtime and license must be vendored and integrated before style-accurate preview can be claimed.
 
+
+### Implemented in citation insertion reliability hotfix milestone 1.3.6
+
+- Replaced the visual editor's citation insertion dependency on deprecated `document.execCommand('insertHTML')` with synchronous DOM `Range.createContextualFragment()` and `Range.insertNode()` insertion. The saved insertion range is reused when it remains attached to the active editor; if it becomes detached, insertion falls back to the end of the editor canvas.
+- Added post-insertion verification: all citation keys requested by the selected Pandoc citation syntax must be present in the editor's serialized Markdown before style or reference metadata is written. Failed insertion returns a visible warning and does not silently persist only `markdown_editor_csl_style`.
+- Applied the same selected-key verification to Source mode, before committing YAML metadata.
+- Added a small DOM insertion helper with Node-level tests for saved-range insertion, detached-range fallback, and empty-fragment failure. Added application-flow tests ensuring the visual path uses Range insertion instead of `execCommand('insertHTML')` and verifies the citation before writing style metadata.
+- Added the helper to the offline service-worker precache and bumped app/package/cache versions to 1.3.6.
+- Browser interaction testing remains deferred per user instruction. Node-level tests and production build validate the insertion helper and integration wiring, but do not substitute for manual browser verification.
+
+**Validation for version 1.3.6:** `npm test` passes all 29 Node tests, including direct tests of saved-range insertion, detached-range fallback, and insertion-result verification when a citation key already exists elsewhere. `npm run build` succeeds. All 121 service-worker precache entries exist in the generated build with no missing or duplicate paths. Browser interaction tests remain deferred at the user's request; the helper tests use a small DOM-range test double and are not a substitute for testing in a real browser.
 
 ### Implemented in citation insertion regression hotfix milestone 1.3.5
 

@@ -1,4 +1,4 @@
-import { buildPandocCitation } from './citations.js';
+import { buildPandocCitation, citationKeys } from './citations.js';
 
 function uniqueIds(values = []) {
   return [...new Set(Array.from(values, value => String(value ?? '').trim()).filter(Boolean))];
@@ -34,4 +34,24 @@ export function resolveCitationSourceForSave({
     regenerated: shouldRegenerate,
     selectionChanged
   };
+}
+
+
+/**
+ * Confirm that serializing an insertion added the requested citation-key
+ * occurrences, rather than merely finding keys that may already exist in the
+ * document. This prevents a failed insertion from being mistaken for success
+ * when the same reference was cited elsewhere already.
+ */
+export function citationInsertionWasSerialized(previousBody, nextBody, insertedSource) {
+  const countKeys = source => {
+    const counts = new Map();
+    for (const key of citationKeys(source)) counts.set(key, (counts.get(key) || 0) + 1);
+    return counts;
+  };
+  const before = countKeys(previousBody);
+  const after = countKeys(nextBody);
+  const expected = countKeys(insertedSource);
+  if (!expected.size) return false;
+  return [...expected].every(([key, count]) => (after.get(key) || 0) >= (before.get(key) || 0) + count);
 }

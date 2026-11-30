@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { resolveCitationSourceForSave } from '../src/core/citation-edit.js';
+import { resolveCitationSourceForSave, citationInsertionWasSerialized } from '../src/core/citation-edit.js';
 
 const options = { prefix: '', locator: '', suffix: '', suppressAuthor: false, authorInText: false };
 
@@ -73,4 +73,11 @@ test('a new citation generates Pandoc syntax from the selected references on ins
     regenerated: true,
     selectionChanged: true
   });
+});
+
+
+test('insertion verification requires a new occurrence of each selected citation key', () => {
+  assert.equal(citationInsertionWasSerialized('Prior [@doe2024]', 'Prior [@doe2024]\n\n[@doe2024]', '[@doe2024]'), true);
+  assert.equal(citationInsertionWasSerialized('Prior [@doe2024]', 'Prior [@doe2024]', '[@doe2024]'), false);
+  assert.equal(citationInsertionWasSerialized('', '[@doe2024]', '[@doe2024; @smith2022]'), false);
 });

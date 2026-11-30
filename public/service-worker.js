@@ -1,4 +1,4 @@
-const CACHE_NAME = 'pme-shell-v1.3.5';
+const CACHE_NAME = 'pme-shell-v1.3.6';
 const APP_SHELL = [
   "./",
   "./index.html",
@@ -10,6 +10,7 @@ const APP_SHELL = [
   "./src/core/markdown.js",
   "./src/core/citations.js",
   "./src/core/citation-edit.js",
+  "./src/core/dom-insertion.js",
   "./src/core/csl-catalog.js",
   "./src/core/footnotes.js",
   "./src/core/math.js",
