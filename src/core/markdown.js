@@ -6,6 +6,30 @@ import { makeCitationHtml } from './citations.js';
 
 const rawInline = value => `<span class="pme-raw-inline" contenteditable="false" data-raw="${encodeBase64Utf8(value)}">${escapeHtml(value)}</span>`;
 const rawBlock = value => `<div class="pme-raw-block" contenteditable="false" data-raw="${encodeBase64Utf8(value)}"><span class="raw-label">Preserved Pandoc source</span><code>${escapeHtml(value)}</code></div>`;
+// Escape Markdown punctuation in plain Interactive-editor text. Structural
+// formatting is serialized from its DOM elements, so punctuation in text
+// nodes must not be reinterpreted as Markdown when the source is rendered.
+const ESCAPABLE_MARKDOWN_PUNCTUATION = new Set([
+  "\\", "`", "*", "_", "~", "!", "$", "^", "@", "[", "]", "<", ">", "#", "-", "+", ".", ":"
+]);
+
+const INLINE_TEXT_PUNCTUATION = new Set([
+  "\\", String.fromCharCode(96), "*", "_", "~", "!", "$", "^", "@", "[", "]", "<", ">"
+]);
+
+function escapeMarkdownText(value = '') {
+  return [...String(value)].map(character =>
+    INLINE_TEXT_PUNCTUATION.has(character) ? "\\" + character : character
+  ).join('');
+}
+
+function escapeMarkdownBlockPrefixes(value = '') {
+  return String(value)
+    .replace(/^([ \t]{0,3})(#{1,6}|>|[-+])(?=[ \t])/gm, (_, indent, marker) => indent + "\\" + marker)
+    .replace(/^([ \t]{0,3})(\d+)([.)])(?=[ \t])/gm, (_, indent, number, marker) => indent + number + "\\" + marker)
+    .replace(/^([ \t]{0,3})(:::+|:)(?=[ \t]|$)/gm, (_, indent, marker) => indent + "\\" + marker[0] + marker.slice(1))
+    .replace(/^([ \t]{0,3})(-{3,})([ \t]*)$/gm, (_, indent, marker, trailing) => indent + "\\" + '-' + marker.slice(1) + trailing);
+}
 
 function inlineToHtml(input) {
   let text = String(input);
@@ -15,11 +39,14 @@ function inlineToHtml(input) {
     tokens.push(html);
     return key;
   };
-  text = text.replace(/!\[([^\]]*)\]\(([^\s)]+)(?:\s+"([^"]*)")?\)/g, (_, alt, url, title) => stash(`<img src="${escapeHtml(safeUrl(url))}" alt="${escapeHtml(alt)}" ${title ? `title="${escapeHtml(title)}"` : ''}>`));
-  text = text.replace(/\[([^\]]+)\]\(([^\s)]+)(?:\s+"([^"]*)")?\)/g, (_, label, url, title) => stash(`<a href="${escapeHtml(safeUrl(url))}" target="_blank" rel="noopener noreferrer" ${title ? `title="${escapeHtml(title)}"` : ''}>${inlineToHtml(label)}</a>`));
-  // Protect backslash-escaped Markdown punctuation before applying formatting
-  // patterns, so escaped markers remain literal text during source rendering.
-  text = text.replace(/\\([\\`*_~])/g, (_, character) => stash(escapeHtml(character)));
+  text = text.replace(/(?<!\\)!\[([^\]]*)\]\(([^\s)]+)(?:\s+"([^"]*)")?\)/g, (_, alt, url, title) => stash(`<img src="${escapeHtml(safeUrl(url))}" alt="${escapeHtml(alt)}" ${title ? `title="${escapeHtml(title)}"` : ''}>`));
+  text = text.replace(/(?<!\\)\[([^\]]+)\]\(([^\s)]+)(?:\s+"([^"]*)")?\)/g, (_, label, url, title) => stash(`<a href="${escapeHtml(safeUrl(url))}" target="_blank" rel="noopener noreferrer" ${title ? `title="${escapeHtml(title)}"` : ''}>${inlineToHtml(label)}</a>`));
+  // Preserve a literal ordered-list marker, then protect escaped punctuation
+  // before interpreting emphasis, math, footnotes, citations, or raw HTML.
+  text = text.replace(/^(\d+)\\\)(?=[ \t])/gm, (_, number) => number + stash(')'));
+  text = text.replace(/\\(.)/g, (match, character) =>
+    ESCAPABLE_MARKDOWN_PUNCTUATION.has(character) ? stash(escapeHtml(character)) : match
+  );
   text = text.replace(/`([^`\n]+)`/g, (_, code) => stash(`<code>${escapeHtml(code)}</code>`));
   text = text.replace(/\\\(([^\n]+?)\\\)/g, (_, math) => stash(mathNodeHtml(math, false, '\\(')));
   text = text.replace(/\$([^$\n]+)\$/g, (_, math) => stash(mathNodeHtml(math, false, '$')));
@@ -160,7 +187,7 @@ export function markdownToHtml(markdown = '') {
 }
 
 function serializeInline(node) {
-  if (node.nodeType === Node.TEXT_NODE) return node.nodeValue.replace(/\\/g, '\\\\').replace(/([*_`~])/g, '\\$1');
+  if (node.nodeType === Node.TEXT_NODE) return escapeMarkdownText(node.nodeValue);
   if (node.nodeType !== Node.ELEMENT_NODE) return '';
   const el = node;
   if (el.dataset.raw) return decodeBase64Utf8(el.dataset.raw);
@@ -185,7 +212,7 @@ function serializeInline(node) {
 }
 
 function serializeBlock(node) {
-  if (node.nodeType === Node.TEXT_NODE) return node.textContent.trim() ? node.textContent : '';
+  if (node.nodeType === Node.TEXT_NODE) return node.textContent.trim() ? escapeMarkdownBlockPrefixes(serializeInline(node)) : '';
   if (node.nodeType !== Node.ELEMENT_NODE) return '';
   const el = node;
   if (el.dataset.raw) return decodeBase64Utf8(el.dataset.raw);
@@ -211,7 +238,10 @@ function serializeBlock(node) {
   const attrs = el.dataset.pandocAttrs ? ` ${decodeBase64Utf8(el.dataset.pandocAttrs)}` : '';
   const children = [...el.childNodes].map(child => serializeBlock(child)).filter(value => value !== '').join('\n');
   if (/^H[1-6]$/.test(el.tagName)) return `${'#'.repeat(Number(el.tagName[1]))} ${[...el.childNodes].map(serializeInline).join('')}${attrs}`;
-  if (el.tagName === 'P') return [...el.childNodes].map(serializeInline).join('');
+  if (el.tagName === 'P') return escapeMarkdownBlockPrefixes([...el.childNodes].map(serializeInline).join(''));
+  if (el.tagName === 'DIV' && ![...el.children].some(child =>
+    ['DIV', 'P', 'H1', 'H2', 'H3', 'H4', 'H5', 'H6', 'UL', 'OL', 'PRE', 'BLOCKQUOTE', 'TABLE', 'HR'].includes(child.tagName)
+  )) return escapeMarkdownBlockPrefixes(serializeInline(el));
   if (el.tagName === 'PRE') {
     const info = el.dataset.fenceInfo ? decodeBase64Utf8(el.dataset.fenceInfo) : (el.dataset.language || '');
     const marker = el.dataset.fenceMarker ? decodeBase64Utf8(el.dataset.fenceMarker) : '```';
