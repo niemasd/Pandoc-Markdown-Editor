@@ -89,6 +89,8 @@ export function createPandocExportOptions(format, filename) {
     to: format.id,
     'output-file': filename,
     standalone: Boolean(format.standalone),
+    toc: Boolean(format.standalone),
+    'toc-depth': 6,
     citeproc: true
   };
 }

@@ -3,6 +3,7 @@ import { splitFrontmatter } from './metadata.js';
 import { extractFootnoteDefinitions } from './footnotes.js';
 import { mathNodeHtml, mathBlockToHtml } from './math.js';
 import { makeCitationHtml } from './citations.js';
+import { getHeadingIds } from './heading-ids.js';
 
 const rawInline = value => `<span class="pme-raw-inline" contenteditable="false" data-raw="${encodeBase64Utf8(value)}">${escapeHtml(value)}</span>`;
 const rawBlock = value => `<div class="pme-raw-block" contenteditable="false" data-raw="${encodeBase64Utf8(value)}"><span class="raw-label">Preserved Pandoc source</span><code>${escapeHtml(value)}</code></div>`;
@@ -71,17 +72,50 @@ function getAttrTail(line) {
   return { text: line.slice(0, match.index), attrs: match[1] };
 }
 
-function attrsToHtml(attrs) {
-  if (!attrs) return '';
-  const id = attrs.match(/#([\w-]+)/)?.[1];
+function attrsToHtml(attrs, idOverride = null) {
+  const id = idOverride || attrs.match(/#([\w-]+)/)?.[1] || '';
   const classes = [...attrs.matchAll(/\.([\w-]+)/g)].map(item => item[1]);
-  return `${id ? ` id="${escapeHtml(id)}"` : ''}${classes.length ? ` class="${escapeHtml(classes.join(' '))}"` : ''} data-pandoc-attrs="${encodeBase64Utf8(attrs)}"`;
+  return `${id ? ` id="${escapeHtml(id)}"` : ''}${classes.length ? ` class="${escapeHtml(classes.join(' '))}"` : ''}${attrs ? ` data-pandoc-attrs="${encodeBase64Utf8(attrs)}"` : ''}`;
 }
 
+function parseListMarker(line) {
+  const match = line.match(/^([ \t]*)([-+*]|\d+[.)])[ \t]+(.*)$/);
+  if (!match) return null;
+  return { indent: match[1].replace(/\t/g, '    ').length, ordered: /^\d/.test(match[2]), text: match[3] };
+}
+function renderListLevel(lines, start, indent, ordered) {
+  const items = [];
+  let index = start;
+  while (index < lines.length) {
+    const marker = parseListMarker(lines[index]);
+    if (!marker || marker.indent < indent) break;
+    if (marker.indent > indent) {
+      const nested = renderListLevel(lines, index, marker.indent, marker.ordered);
+      if (items.length) items[items.length - 1].nested.push(nested.html);
+      index = nested.next;
+      continue;
+    }
+    if (marker.ordered !== ordered) break;
+    const item = { text: marker.text, nested: [] };
+    items.push(item);
+    index++;
+    while (index < lines.length) {
+      const nestedMarker = parseListMarker(lines[index]);
+      if (!nestedMarker || nestedMarker.indent <= indent) break;
+      const nested = renderListLevel(lines, index, nestedMarker.indent, nestedMarker.ordered);
+      item.nested.push(nested.html);
+      index = nested.next;
+    }
+  }
+  const tag = ordered ? 'ol' : 'ul';
+  const html = '<' + tag + '>' + items.map(item => '<li>' + inlineToHtml(item.text) + item.nested.join('') + '</li>').join('') + '</' + tag + '>';
+  return { html, next: index };
+}
 export function markdownToHtml(markdown = '') {
   const { body: rawBody } = splitFrontmatter(markdown);
   const { body, definitions } = extractFootnoteDefinitions(rawBody);
   const lines = body.replace(/\r\n?/g, '\n').split('\n');
+  const headingIds = getHeadingIds(body);
   const output = [];
   let i = 0;
   while (i < lines.length) {
@@ -141,7 +175,7 @@ export function markdownToHtml(markdown = '') {
     if (heading) {
       const { text, attrs } = getAttrTail(heading[2]);
       const level = heading[1].length;
-      output.push(`<h${level}${attrsToHtml(attrs)}>${inlineToHtml(text)}</h${level}>`);
+      output.push(`<h${level}${attrsToHtml(attrs, headingIds.get(i))}>${inlineToHtml(text)}</h${level}>`);
       i++; continue;
     }
 
@@ -154,14 +188,11 @@ export function markdownToHtml(markdown = '') {
       continue;
     }
 
-    if (/^\s*[-+*]\s+/.test(line) || /^\s*\d+[.)]\s+/.test(line)) {
-      const ordered = /^\s*\d+[.)]\s+/.test(line);
-      const items = [];
-      while (i < lines.length && (ordered ? /^\s*\d+[.)]\s+/ : /^\s*[-+*]\s+/).test(lines[i])) {
-        items.push(lines[i].replace(/^\s*(?:[-+*]|\d+[.)])\s+/, ''));
-        i++;
-      }
-      output.push(`<${ordered ? 'ol' : 'ul'}>${items.map(item => `<li>${inlineToHtml(item)}</li>`).join('')}</${ordered ? 'ol' : 'ul'}>`);
+    if (/^\s*(?:[-+*]|\d+[.)])\s+/.test(line)) {
+      const marker = parseListMarker(line);
+      const list = renderListLevel(lines, i, marker.indent, marker.ordered);
+      output.push(list.html);
+      i = list.next;
       continue;
     }
 
@@ -211,6 +242,19 @@ function serializeInline(node) {
   }
 }
 
+function serializeListMarkdown(list, indent = 0) {
+  const ordered = list.tagName === 'OL', prefix = ' '.repeat(indent);
+  return [...list.children].filter(item => item.tagName === 'LI').map((item, index) => {
+    const marker = ordered ? (index + 1) + '.' : '-';
+    const nestedLists = [...item.children].filter(child => child.tagName === 'UL' || child.tagName === 'OL');
+    const content = [...item.childNodes]
+      .filter(child => !(child.nodeType === Node.ELEMENT_NODE && (child.tagName === 'UL' || child.tagName === 'OL')))
+      .map(serializeInline).join('');
+    const nested = nestedLists.map(child => serializeListMarkdown(child, indent + 2)).join('\n');
+    return prefix + marker + ' ' + content + (nested ? '\n' + nested : '');
+  }).join('\n');
+}
+
 function serializeBlock(node) {
   if (node.nodeType === Node.TEXT_NODE) return node.textContent.trim() ? escapeMarkdownBlockPrefixes(serializeInline(node)) : '';
   if (node.nodeType !== Node.ELEMENT_NODE) return '';
@@ -247,9 +291,7 @@ function serializeBlock(node) {
     const marker = el.dataset.fenceMarker ? decodeBase64Utf8(el.dataset.fenceMarker) : '```';
     return `${marker}${info ? info : ''}\n${el.textContent.replace(/\n+$/g, '')}\n${marker}`;
   }
-  if (el.tagName === 'UL' || el.tagName === 'OL') {
-    return [...el.children].map((item, index) => `${el.tagName === 'UL' ? '-' : `${index + 1}.`} ${[...item.childNodes].map(serializeInline).join('')}`).join('\n');
-  }
+  if (el.tagName === 'UL' || el.tagName === 'OL') return serializeListMarkdown(el);
   if (el.tagName === 'BLOCKQUOTE') return children.split('\n').map(line => `> ${line}`).join('\n');
   if (el.tagName === 'HR') return '---';
   if (el.tagName === 'TABLE') {

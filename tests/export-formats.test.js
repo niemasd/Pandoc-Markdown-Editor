@@ -34,10 +34,19 @@ test('export filenames are sanitized and get the selected writer extension', () 
 
 test('Pandoc export options specify Markdown input and the selected output writer', () => {
   assert.deepEqual(createPandocExportOptions(getPandocExportFormat('docx'), 'draft.docx'), {
-    from: 'markdown', to: 'docx', 'output-file': 'draft.docx', standalone: true, citeproc: true
+    from: 'markdown', to: 'docx', 'output-file': 'draft.docx', standalone: true, toc: true, 'toc-depth': 6, citeproc: true
   });
   assert.equal(createPandocExportOptions(getPandocExportFormat('plain'), 'draft.txt').standalone, false);
+  assert.equal(createPandocExportOptions(getPandocExportFormat('plain'), 'draft.txt').toc, false);
   assert.equal(createPandocExportOptions(getPandocExportFormat('plain'), 'draft.txt').citeproc, true);
+});
+
+test('standalone document exports include a six-level table of contents', () => {
+  for (const id of ['html', 'docx', 'rtf', 'odt', 'epub', 'pptx', 'latex', 'typst', 'docbook5', 'tei']) {
+    const format = getPandocExportFormat(id);
+    assert.equal(createPandocExportOptions(format, 'document.' + format.extension).toc, true, id);
+    assert.equal(createPandocExportOptions(format, 'document.' + format.extension)['toc-depth'], 6, id);
+  }
 });
 
 test('unsupported formats and unsafe output paths are rejected', () => {
@@ -55,7 +64,8 @@ test('File menu has Export Document and no redundant Enter Markdown command', ()
 
 test('export conversion is lazy-loaded in the browser and downloads Pandoc output', () => {
   assert.match(appSource, /await import\('\.\/core\/pandoc-export\.js'\)/);
-  assert.match(appSource, /convertPandocMarkdown\(active\.content, options, \{\}\)/);
+  assert.match(appSource, /const exportContent = ensureUniqueHeadingIds\(active\.content\)/);
+  assert.match(appSource, /convertPandocMarkdown\(exportContent, options, \{\}\)/);
   assert.match(appSource, /completedExport = \{ blob: new Blob\(\[finalBlob\]/);
   assert.match(appSource, /if \(completedExport\) \{[\s\S]*?downloadBlob\(completedExport\.blob, completedExport\.filename\)/);
   assert.match(appSource, /exportButton\.textContent = 'Download file'/);

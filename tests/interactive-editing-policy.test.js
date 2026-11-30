@@ -28,7 +28,7 @@ test('Source and Split views retain raw Markdown editing and synchronized render
   assert.match(appSource, /\$\('#source-editor'\)\.addEventListener\('input',\s*readSourceEditor\)/);
   assert.match(appSource, /function readSourceEditor\(\)[\s\S]*?updateDocumentContent\(doc, \$\('#source-editor'\)\.value/);
   assert.match(appSource, /if \(state\.mode === 'split'\) \$\('#source-editor'\)\.value = content/);
-  assert.equal(markdownToHtml('# Heading\n\n*italic* and **bold**'), '<h1>Heading</h1>\n<p><em>italic</em> and <strong>bold</strong></p>');
+  assert.equal(markdownToHtml('# Heading\n\n*italic* and **bold**'), '<h1 id="heading">Heading</h1>\n<p><em>italic</em> and <strong>bold</strong></p>');
 });
 
 test('formatting toolbar continues to map headings, code blocks, quotes, and paragraphs', () => {

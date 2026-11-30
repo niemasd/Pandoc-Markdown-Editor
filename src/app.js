@@ -16,6 +16,7 @@ import { mathNodeHtml, mathBlockToHtml, renderMathNodes, normalizeMathSource } f
 import { CSL_STYLE_CATALOG } from './core/csl-catalog.js';
 import { blockStyleValueFromTagName } from './core/editor-format.js';
 import { PANDOC_EXPORT_FORMAT_GROUPS, getPandocExportFormat, createPandocExportFilename, createPandocExportOptions } from './core/export-formats.js';
+import { ensureUniqueHeadingIds } from './core/heading-ids.js';
 
 const APP_VERSION = packageJson.version;
 
@@ -430,7 +431,8 @@ function openExportDialog() {
       synchronizeCitedReferences(active);
       const options = createPandocExportOptions(format, filename);
       const { convertPandocMarkdown } = await import('./core/pandoc-export.js');
-      const result = await convertPandocMarkdown(active.content, options, {});
+      const exportContent = ensureUniqueHeadingIds(active.content);
+      const result = await convertPandocMarkdown(exportContent, options, {});
       const output = result?.files?.[filename];
       const blob = output instanceof Blob
         ? output
@@ -1478,6 +1480,76 @@ function toggleFocusMode() {
   $('#focus-toggle').title = state.focusMode ? 'Exit focus mode' : 'Focus mode';
 }
 
+function sourceLineIsInsideFencedCode(lines, lineIndex) {
+  let activeFence = null;
+  for (let index = 0; index <= lineIndex; index++) {
+    const marker = lines[index].match(/^ {0,3}(\u0060{3,}|~{3,})/);
+    if (activeFence) {
+      if (marker && marker[1][0] === activeFence.char && marker[1].length >= activeFence.length) activeFence = null;
+      if (index === lineIndex) return true;
+    } else if (marker) {
+      activeFence = { char: marker[1][0], length: marker[1].length };
+      if (index === lineIndex) return true;
+    } else if (index === lineIndex) return false;
+  }
+  return false;
+}
+function handleSourceListIndentation(event) {
+  if (event.key !== 'Tab' || event.ctrlKey || event.metaKey || event.altKey) return;
+  const input = event.currentTarget, value = input.value;
+  const start = value.lastIndexOf('\n', Math.max(0, input.selectionStart - 1)) + 1;
+  const newline = value.indexOf('\n', input.selectionStart);
+  const end = newline < 0 ? value.length : newline;
+  const lines = value.split('\n');
+  const lineIndex = value.slice(0, start).split('\n').length - 1;
+  if (sourceLineIsInsideFencedCode(lines, lineIndex)) return;
+  const line = value.slice(start, end);
+  const match = line.match(/^([ \t]*)([-+*]|\d+[.)])([ \t]+)(.*)$/);
+  if (!match) return;
+  const beforeCaret = line.slice(0, input.selectionStart - start);
+  if ((beforeCaret.match(/(?<!\\)\u0060/g) || []).length % 2 === 1) return;
+  event.preventDefault();
+  const indent = match[1];
+  const nextIndent = event.shiftKey
+    ? (indent.endsWith('\t') ? indent.slice(0, -1) : indent.slice(0, Math.max(0, indent.length - 2)))
+    : indent + '  ';
+  if (nextIndent === indent) return;
+  const updated = nextIndent + line.slice(indent.length), delta = updated.length - line.length;
+  const caret = input.selectionStart + delta;
+  input.setRangeText(updated, start, end, 'preserve');
+  const nextCaret = Math.max(start, Math.min(end + delta, caret));
+  input.setSelectionRange(nextCaret, nextCaret);
+  readSourceEditor();
+}
+function handleVisualListIndentation(event) {
+  if (event.key !== 'Tab' || event.ctrlKey || event.metaKey || event.altKey) return;
+  const canvas = $('#document-canvas'), selection = window.getSelection();
+  const anchor = selection?.anchorNode;
+  const element = anchor?.nodeType === Node.ELEMENT_NODE ? anchor : anchor?.parentElement;
+  const item = element?.closest('li') || event.target?.closest?.('li');
+  if (!item || !canvas.contains(item) || element?.closest('pre,code')) return;
+  event.preventDefault();
+  const parentList = item.parentElement;
+  if (!parentList || !['UL', 'OL'].includes(parentList.tagName)) return;
+  if (event.shiftKey) {
+    const parentItem = parentList.parentElement;
+    const outerList = parentItem?.tagName === 'LI' ? parentItem.parentElement : null;
+    if (!outerList || !['UL', 'OL'].includes(outerList.tagName)) return;
+    outerList.insertBefore(item, parentItem.nextSibling);
+    if (!parentList.querySelector('li')) parentList.remove();
+  } else {
+    const previousItem = item.previousElementSibling;
+    if (!previousItem || previousItem.tagName !== 'LI') return;
+    let nestedList = [...previousItem.children].find(child => child.tagName === parentList.tagName);
+    if (!nestedList) {
+      nestedList = document.createElement(parentList.tagName.toLowerCase());
+      previousItem.append(nestedList);
+    }
+    nestedList.append(item);
+  }
+  readVisualEditor();
+}
+
 function bindEvents() {
   $('#app').addEventListener('click', event => {
     const menu = event.target.closest('.menu-trigger'); if (menu) { renderMenu(menu.dataset.menu); return; }
@@ -1517,12 +1589,14 @@ function bindEvents() {
   $('#document-canvas').addEventListener('focus', () => { state.activePane = 'visual'; syncBlockStyleToolbar(); });
   $('#source-editor').addEventListener('focus', () => { state.activePane = 'source'; });
   $('#document-canvas').addEventListener('input', readVisualEditor);
+  $('#document-canvas').addEventListener('keydown', handleVisualListIndentation);
   $('#document-canvas').addEventListener('keyup', event => {
     syncBlockStyleToolbar({ resetIfOutside: true });
     if (event.key === 'Enter') setTimeout(() => syncBlockStyleToolbar({ resetIfOutside: true }), 0);
   });
   document.addEventListener('selectionchange', syncBlockStyleToolbar);
   $('#source-editor').addEventListener('input', readSourceEditor);
+  $('#source-editor').addEventListener('keydown', handleSourceListIndentation);
   $('#source-editor').addEventListener('scroll', () => { $('#source-gutter').scrollTop = $('#source-editor').scrollTop; });
   $('#document-canvas').addEventListener('scroll', () => {});
   $('#document-canvas').addEventListener('paste', handlePaste);

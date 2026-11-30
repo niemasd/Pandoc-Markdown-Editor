@@ -48,3 +48,8 @@ See [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md) for MathJax, Citation Sty
 ## License
 
 This project is distributed under the terms of the GNU General Public License, version 3. See [`LICENSE`](LICENSE).
+
+## 1.4.4 changes
+
+- Standalone document exports include a hierarchical table of contents with linked, unique heading anchors.
+- Nested ordered and unordered lists are preserved between Source and Interactive modes. Tab indents list items, while Shift+Tab outdents them; Tab behavior outside Markdown list items is unchanged.
