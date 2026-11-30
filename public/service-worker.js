@@ -1,4 +1,4 @@
-const CACHE_NAME = 'pme-shell-v1.3.7';
+const CACHE_NAME = 'pme-shell-v1.4.0';
 const APP_SHELL = [
   "./",
   "./index.html",
@@ -7,6 +7,9 @@ const APP_SHELL = [
   "./src/styles.css",
   "./src/core/utils.js",
   "./src/core/metadata.js",
+  "./src/core/metadata-fields.js",
+  "./src/core/export-formats.js",
+  "./src/core/pandoc-export.js",
   "./src/core/markdown.js",
   "./src/core/citations.js",
   "./src/core/citation-edit.js",
@@ -20,6 +23,7 @@ const APP_SHELL = [
   "./src/core/settings.js",
   "./src/core/autoformat.js",
   "./src/project-config.js",
+  "./vendor/pandoc/core.js",
   "./manifest.webmanifest",
   "./icon.svg",
   "./README.md",

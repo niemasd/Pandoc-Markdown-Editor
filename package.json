@@ -1,6 +1,6 @@
 {
   "name": "pandoc-markdown-editor",
-  "version": "1.3.7",
+  "version": "1.4.0",
   "private": true,
   "description": "A browser-based WYSIWYG editor for Pandoc Markdown.",
   "type": "module",
@@ -8,10 +8,14 @@
     "dev": "node scripts/dev.mjs",
     "build": "node scripts/build.mjs",
     "preview": "node scripts/preview.mjs",
-    "test": "node --test"
+    "test": "node --test",
+    "postinstall": "node scripts/prepare-pandoc-wasm.mjs"
   },
   "engines": {
     "node": ">=20.0.0"
   },
-  "license": "GPL-3.0"
+  "license": "GPL-3.0",
+  "dependencies": {
+    "pandoc-wasm": "1.1.0"
+  }
 }

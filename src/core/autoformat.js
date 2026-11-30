@@ -1,15 +1,15 @@
 /**
- * Recognize the Markdown shortcuts supported by the Interactive editor.
- * Inline shortcuts are activated by the trailing space, matching the
- * familiar Google Docs-style Markdown shortcut interaction.
+ * Recognize Google Docs-style Markdown shortcuts as the user types in the
+ * Interactive editor. Inline shortcuts work both when the closing marker is
+ * completed and when the user types the traditional following space.
  */
 export function matchInlineMarkdownAutoformat(textBeforeCaret = '') {
   const text = String(textBeforeCaret);
   const patterns = [
-    { regex: /(^|[\s([{])(\*\*|__)(\S(?:.*?\S)?)\2 $/, tagName: 'strong' },
-    { regex: /(^|[\s([{])(~~)(\S(?:.*?\S)?)\2 $/, tagName: 'del' },
-    { regex: /(^|[\s([{])(`)([^`\n]+)\2 $/, tagName: 'code' },
-    { regex: /(^|[\s([{])(\*|_)(\S(?:.*?\S)?)\2 $/, tagName: 'em' }
+    { regex: /(^|[\s([{])(\*\*|__)(\S(?:.*?\S)?)\2[ \t]?$/, tagName: 'strong' },
+    { regex: /(^|[\s([{])(~~)(\S(?:.*?\S)?)\2[ \t]?$/, tagName: 'del' },
+    { regex: /(^|[\s([{])(`)([^`\n]+)\2[ \t]?$/, tagName: 'code' },
+    { regex: /(^|[\s([{])([*_])(\S(?:.*?\S)?)\2[ \t]?$/, tagName: 'em' }
   ];
 
   for (const { regex, tagName } of patterns) {
@@ -48,3 +48,11 @@ export function matchBlockMarkdownAutoformat(textBeforeCaret = '', textAfterCare
 
   return null;
 }
+/** Map an editable block element to the toolbar's block-style option. */
+export function blockStyleValueFromTagName(tagName = '') {
+  const normalized = String(tagName).toLowerCase();
+  if (/^h[1-6]$/.test(normalized)) return normalized;
+  if (normalized === 'blockquote' || normalized === 'pre') return normalized;
+  return 'p';
+}
+

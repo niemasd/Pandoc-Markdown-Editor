@@ -2,7 +2,7 @@
 
 > **Purpose:** This document carries the product decisions and implementation context into a future ChatGPT conversation. Read it before proposing changes or editing the code.
 >
-> **Application version:** 1.3.7 (Interactive automatic Markdown conversion restoration; Help menu ordering; push-to-main test workflow; citation insertion Range-API hotfix; citation insert/update action regression fix; citation edit/update workflow fix; citation reference-results visibility hotfix; inline math serialization and service-worker refresh fixes; CSL processor still outstanding; not feature-complete)
+> **Application version:** 1.4.0 (Interactive inline/block Markdown live-rendering hardening; formatting-dropdown selection synchronization; Subtitle and collapsible Metadata/Outline accordions; structured Pandoc metadata editor; local Pandoc WASM export dialog and curated formats; redundant File → Enter Markdown command removed; Help menu ordering; push-to-main test workflow; citation and math reliability fixes; CSL processor still outstanding; not feature-complete)
 > **Specification status:** The product specification was reviewed and approved by the user before implementation.
 > **Hosting target:** GitHub Pages, static site, no backend.
 > **License:** GNU General Public License v3.0 (`GPL-3.0`).
@@ -116,7 +116,12 @@ Closing without download deletes that document's session/recovery data. Other ta
 ### File behavior
 
 - File → Download Markdown downloads a `.md` file. It does not write to the original file.
-- Filename uses a safe version of Pandoc `title`, otherwise `untitled.md`.
+- **File → Export Document** opens a format and filename picker and converts the current document using the local Pandoc WebAssembly runtime. The browser handles the resulting download; the app cannot force a Save As prompt instead of the browser's normal download behavior.
+- Required export formats, in this order: plain text (TXT), DOCX, standalone HTML, and RTF. Additional choices: ODT and EPUB for general documents/ebooks, and PPTX for presentation-shaped documents. The catalogue also includes LaTeX source, Typst source, AsciiDoc, reStructuredText, Org, MediaWiki, Textile, DocBook 5, and TEI.
+- **PDF is intentionally excluded.** The WebAssembly sandbox cannot launch the external LaTeX, ConTeXt, Typst, or other executables required to produce a PDF.
+- The pinned browser runtime is installed with `npm ci`, copied into `vendor/pandoc/` during install/build, and loaded lazily at the first export. The service worker can cache the same-origin JavaScript, WASI shim, and WASM binary after their first successful fetch. An initial export therefore needs network access unless these assets are already cached. Conversion runs on-device; document contents are not sent to a conversion service.
+- The WASM sandbox cannot fetch HTTP(S) URLs or run external commands. Files needed by a conversion (for example images, templates, CSL files, or bibliographies not included in frontmatter) must be explicitly supplied to Pandoc. The current export dialog sends Markdown and its frontmatter only; it does not yet offer a resource-file picker. Pandoc's built-in citeproc is enabled for exports and can use CSL references embedded in frontmatter, but the dialog does not yet attach external bibliography or CSL files.
+- Filename uses a safe version of Pandoc `title`, otherwise `untitled.md` for Markdown download. Export filenames use the selected format's extension.
 - Ctrl+Shift+S (Cmd+Shift+S on macOS) downloads Markdown.
 - Ctrl+S (Cmd+S on macOS) forces an immediate IndexedDB recovery snapshot; it is **not** a Markdown download.
 - Status indicators distinguish browser recovery saved from Markdown downloaded.
@@ -136,8 +141,8 @@ Closing without download deletes that document's session/recovery data. Other ta
 
 ### YAML metadata
 
-- Left sidebar: common metadata fields at the top (e.g. title, author, date), document outline underneath.
-- Menus/advanced metadata editor for all metadata fields.
+- Left sidebar: common metadata fields at the top (Title, Subtitle, Author, Date), followed by the document outline. Metadata and Outline are independently collapsible vertical accordion sections.
+- **Edit → Metadata** opens a structured editor. The first four fields are Title, Subtitle, Author, and Date in the same order as the sidebar; other common Pandoc metadata and writer/template variables follow in meaningful grouped sections (document, EPUB, citations, HTML, LaTeX/PDF, slides, Typst/ConTeXt, and includes/template variables). Pandoc metadata keys are open-ended, so existing unknown root-level keys are shown as editable custom fields and new custom keys can be added. Preserve the advanced raw YAML editor for unrestricted YAML, nested values, and metadata not represented by a dedicated field.
 - Dedicated advanced YAML editor for arbitrary YAML.
 - On malformed YAML: preserve source, show an issue with location, and limit affected GUI controls until repaired. Never silently repair/discard source.
 
@@ -155,7 +160,7 @@ When full WYSIWYG support is unavailable, show a recognizable best-effort repres
 
 Provide common formatting such as bold, italic, underline where supported, strikeout, superscript/subscript, highlight, inline code, and other Pandoc inline forms.
 
-Automatic Markdown parsing is enabled by default and can be toggled in Settings → Editing. In Interactive mode, common inline patterns (`*...*`, `**...**`, `~~...~~`, and backticks) convert when the completed pattern is followed by a space. At the start of an empty block, `# ` through `###### ` convert to heading levels 1–6; `- ` / `* ` / `+ `, `1. ` / `1) `, and `> ` convert to unordered lists, ordered lists, and block quotes. Conversion is one atomic undo step: immediate Undo restores the literal typed Markdown.
+Automatic Markdown parsing is enabled by default and can be toggled in Settings → Editing. In Interactive mode, common inline patterns (`*...*`, `**...**`, `~~...~~`, and backticks) convert when the closing marker is typed or followed by a space. Conversion updates the live rendered canvas immediately and restores the caret; a keyup retry handles browsers that expose the final contenteditable selection after the input event. The conversion remains a single undoable operation. At the start of an empty block, `# ` through `###### ` convert to heading levels 1–6; `- ` / `* ` / `+ `, `1. ` / `1) `, and `> ` convert to unordered lists, ordered lists, and block quotes. Conversion is one atomic undo step: immediate Undo restores the literal typed Markdown.
 
 ### Lists and blocks
 
@@ -364,7 +369,7 @@ No backend, login/accounts, cloud sync/storage, direct filesystem modification, 
 
 ### Current implementation architecture
 
-The delivered source uses modular native JavaScript and browser APIs, not a UI framework. It currently has no third-party npm runtime/build dependencies. The initial implementation uses a small custom static build/dev/preview setup rather than Vite. This is an implementation-level choice made under the user's delegation; retain or change it only based on a clear engineering reason.
+The delivered source uses modular native JavaScript and browser APIs, not a UI framework. Version 1.4.0 adds one pinned npm runtime dependency: `pandoc-wasm@1.1.0` (official Pandoc 3.9 WASM) plus its transitive `@bjorn3/browser_wasi_shim@0.4.2` dependency. `npm ci` prepares the package runtime as static browser assets under ignored `vendor/pandoc/`; the build copies it into `dist/vendor/pandoc/`. The initial implementation uses a small custom static build/dev/preview setup rather than Vite. This is an implementation-level choice made under the user's delegation; retain or change it only based on a clear engineering reason.
 
 The current source tree (see README for latest inventory) includes:
 
@@ -389,6 +394,7 @@ public/
 scripts/
   build.mjs
   dev.mjs
+  prepare-pandoc-wasm.mjs
   preview.mjs
 src/
   app.js
@@ -406,6 +412,9 @@ src/
     metadata.js
     settings.js
     autoformat.js
+    metadata-fields.js
+    export-formats.js
+    pandoc-export.js
     storage.js
     utils.js
 index.html
@@ -422,6 +431,8 @@ tests/
   dom-insertion.test.js
   markdown-math-serialization.test.js
   math-normalization.test.js
+  metadata-editor.test.js
+  export-formats.test.js
 ```
 
 Build output is written to `dist/`. Node.js 20 or later is specified in the README. `src/project-config.js` is the central place to configure project URLs after the repository is created.
@@ -459,19 +470,42 @@ Build output is written to `dist/`. Node.js 20 or later is specified in the READ
 - Added `THIRD_PARTY_NOTICES.md` with MathJax Apache 2.0 and CSL CC BY-SA 3.0 attribution/license information.
 - Updated application/cache version to 1.2.0.
 
-**Important citation limitation:** the build environment did not have citeproc-js or Citation.js installed, its npm cache did not contain either package, and outbound npm/GitHub package downloads failed. The CSL style and locale *data* are bundled, but a citeproc runtime has not been added. Existing in-canvas citation and bibliography formatting therefore remains simplified/approximate. Do not describe version 1.2.0 as having full CSL processing. The user has already approved integrating a true offline CSL processor; this remains a priority for the next milestone. A compatible runtime and license must be vendored and integrated before style-accurate preview can be claimed.
+**Historical citation limitation (version 1.2.0):** at that milestone, the CSL style and locale *data* were bundled but no citeproc runtime was integrated. Version 1.4.0 adds Pandoc's built-in citeproc through the local Pandoc WASM export runtime; exports can format document-embedded CSL references. In-canvas citation and bibliography decorations remain simplified/approximate, so style-accurate live preview is still a separate future task.
 
+
+### Implemented in Pandoc WASM export and Interactive editor reliability milestone 1.4.0
+
+- Hardened live automatic Markdown conversion using `beforeinput` so completed inline markers are replaced before the browser inserts the final delimiter. The canvas is immediately regenerated from the serialized Markdown, and the caret is restored after the formatted node. Existing `input` and `keyup` fallbacks remain for alternate browser/input-method event sequences. Block prefix conversions continue to retain an editable empty heading/list/quote until text is entered.
+- Synchronized the block-style toolbar with the current editable block on selection changes, input, keyup, and after the Enter key. If the editor retains focus but the browser momentarily exposes an outside/detached selection while leaving a heading, the toolbar resets to Paragraph. Added Heading 5 and Heading 6 choices.
+- Added **File → Export Document** and removed the redundant **File → Enter Markdown** menu item (the welcome-screen paste action remains available). The dialog runs Pandoc WASM locally in the browser and downloads the selected output. Pandoc's built-in citeproc is enabled so embedded CSL references can be formatted in exported documents. The default format is DOCX.
+- Required output formats are TXT/plain text, DOCX, standalone HTML, and RTF. Additional formats are ODT, EPUB, PPTX, LaTeX source, Typst source, AsciiDoc, reStructuredText, Org, MediaWiki, Textile, DocBook 5, and TEI. Pandoc's built-in citeproc is enabled for export and uses CSL references embedded in the document frontmatter. PDF is not offered because WASM cannot launch the external PDF engines.
+- Pinned `pandoc-wasm@1.1.0` and its `@bjorn3/browser_wasi_shim@0.4.2` dependency. Added `scripts/prepare-pandoc-wasm.mjs` to copy the official WASM binary, browser core, and shim into `vendor/pandoc/` and rewrite the shim import for static same-origin hosting. `npm ci` and the production build prepare this ignored runtime directory; the service worker caches runtime assets after first fetch.
+- Updated README, project context, and third-party notices for export capabilities, local conversion/privacy, installation/build requirements, and runtime licensing.
+- Added regression tests for the export catalogue/options/menu/loader and the formatting-toolbar reset after Enter.
+
+**Validation for version 1.4.0:** `npm test` passes all 64 Node tests. JavaScript syntax checks are completed for source and scripts. The production build could not be executed in this environment because the npm registry is unreachable and the pinned WASM package is not installed; `npm ci` must complete on a network-enabled machine before `npm run build`. Live-browser interaction testing remains blocked by this environment's Chromium URL-access policy, so the beforeinput/selection flows still need manual acceptance testing in a normal browser.
+
+### Implemented in Interactive rendering and metadata editor milestone 1.3.8
+
+- Hardened Interactive automatic Markdown conversion with a keyup fallback after the input event. The fallback retries only on Markdown delimiter and space keys, and it becomes a no-op when the input handler already converted the text. Inline conversions immediately rebuild the live canvas from the updated Markdown and restore the caret, rather than waiting for a Source/Interactive mode switch.
+- Kept completed inline conversions (emphasis, strong emphasis, strikeout, and inline code) compatible with either closing-marker completion or a following space. Block-prefix shortcuts continue to create editable headings, lists, and block quotes.
+- Added **Subtitle** to the left Metadata panel and to common metadata read/write behavior. Sidebar metadata updates now target only root-level keys and can safely replace a previously list-valued field such as `author` without leaving stale nested YAML lines.
+- Made Metadata and Outline independently collapsible sidebar sections. Their state is local to the current UI session.
+- Added **Edit → Metadata**, a grouped metadata dialog. The first four fields are Title, Subtitle, Author, and Date in the exact sidebar order. Additional groups cover core document metadata, citations/bibliographies, HTML output, LaTeX/PDF, slides, ConTeXt/Typst, includes, and common template variables. Existing unlisted metadata keys appear in an Additional/custom section and may be added, renamed, edited, or removed. The raw YAML editor remains available for unrestricted editing.
+- Added conservative top-level YAML helpers that update field entries while retaining untouched values, including nested sequences/maps and block scalars. Block-scalar values are indented separately from their `|` or `>` indicator so that the generated YAML remains structurally valid.
+- Added regression tests for the keyup retry wiring, subtitle/common metadata operations, nested YAML preservation, custom metadata editing helpers, and valid block-scalar indentation. The application/cache version was 1.3.8 at that milestone; the current release is 1.4.0.
+
+**Validation for version 1.3.8:** `npm test` passes all 51 Node tests. Production build and complete syntax/cache validation are run for the release archive. Chromium-based interactive testing could not be completed in this environment: its browser policy blocks both localhost and file URLs. The tests therefore verify shortcut recognition, DOM-update wiring, metadata helper behavior, and YAML transformations, but do not replace a user-side real-browser acceptance test.
 
 ### Implemented in Interactive autoformat and CI milestone 1.3.7
 
 - Moved **Help** after **Settings** in the top-level menu.
-- Restored automatic Markdown conversion in the Interactive editor input path. Inline emphasis, strong emphasis, strikeout, and code patterns convert after the closing marker is followed by a space. Block prefixes convert into headings (levels 1–6), unordered/ordered lists, and block quotes.
-- Kept the literal typed Markdown as an undo checkpoint so immediate Undo restores the typed syntax. Updated the inline Markdown renderer/serializer pairing so escaped punctuation (including `*`, `_`, backticks, and `~`) is displayed literally when the checkpoint is restored.
+- Added the first Interactive automatic Markdown conversion path for inline emphasis, strong emphasis, strikeout, inline code, headings, lists, and block quotes, with a literal-Markdown undo checkpoint.
 - Added Node regression tests for shortcut recognition, menu order, editor input wiring, and literal punctuation restoration.
 - Added `.github/workflows/test.yml`, which runs `npm test` on every push to `main` and supports manual dispatch. Kept pull-request build verification in `verify.yml`.
-- Added the new autoformat module to the offline service-worker precache and bumped app/package/cache versions to 1.3.7.
+- Added the autoformat module to the offline service-worker precache and bumped app/package/cache versions to 1.3.7. The live-rendering reliability fix and additional browser event fallback are documented in milestone 1.3.8 above.
 
-**Validation for version 1.3.7:** `npm test` passes all 38 Node tests; `npm run build` succeeds; all application, test, script, and service-worker JavaScript passes `node --check`; all 122 service-worker precache entries exist in the generated build with no missing or duplicate paths. Real-browser typing and selection behavior still requires manual acceptance testing; unit tests validate the shortcut recognizers and integration wiring, not the browser's live contenteditable/Range behavior.
+**Validation for version 1.3.7:** `npm test` passed all 38 Node tests and `npm run build` succeeded. Browser-level testing was not part of that milestone; the follow-up 1.3.8 work was prompted by the reported live Interactive rendering regression.
 
 ### Implemented in citation insertion reliability hotfix milestone 1.3.6
 
@@ -554,7 +588,7 @@ Build output is written to `dist/`. Node.js 20 or later is specified in the READ
 - Comprehensive Pandoc Markdown parsing/serialization and preservation of every extension/attribute combination.
 - Robust structured editor engine, reliable selection mapping, full transactional model, and unified history across every operation.
 - Full syntax-highlighted source editor; structural split-view scroll mapping; all required shortcuts.
-- A real citeproc/CSL runtime for style-accurate in-editor citation and bibliography rendering. (A curated collection of 15 CSL styles and 56 locale files is now bundled, but the processor itself is not.) Complete BibTeX/BibLaTeX parsing including macro expansion and cross-reference resolution.
+- Style-accurate citeproc/CSL rendering inside the Interactive editor. Pandoc WASM's built-in citeproc is available for document export, while the in-canvas preview remains simplified. Complete BibTeX/BibLaTeX parsing including macro expansion and cross-reference resolution.
 - Full TeX/LaTeX compatibility for every environment, custom macro, external package, and Pandoc math extension. MathJax 3.2.1 now covers a substantially wider TeX subset, including the local Physics extension, but is not a substitute for arbitrary external LaTeX packages.
 - Advanced table editing and complete Pandoc attributes editor.
 - Local-file/relative-path image resolution independent of the app's hosting origin.
