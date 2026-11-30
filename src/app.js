@@ -25,7 +25,7 @@ const state = {
   documents: [], activeId: null, mode: 'interactive', settings: { ...DEFAULT_SETTINGS },
   focusMode: false, autosaveTimer: null, autosaveInProgress: false, lastSavedAt: null, cslStyleCatalog: CSL_STYLE_CATALOG,
   storageAvailable: true, sidebarVisible: true, activePane: 'interactive',
-  appVersion: '1.3.4', findTerm: '', findReplace: false, pendingInsertion: null, citationDialogStyle: 'apa', citationDialogEditing: null, citationDialogOriginalSelection: [], citationDialogSourceManuallyEdited: false, citationDialogSyntaxOptionsChanged: false
+  appVersion: '1.3.5', findTerm: '', findReplace: false, pendingInsertion: null, citationDialogStyle: 'apa', citationDialogEditing: null, citationDialogOriginalSelection: [], citationDialogSourceManuallyEdited: false, citationDialogSyntaxOptionsChanged: false
 };
 
 function currentDoc() { return state.documents.find(doc => doc.id === state.activeId) || null; }
@@ -44,7 +44,7 @@ function makeShell() {
   $('#app').innerHTML = `
     <div class="application" id="application">
       <header class="topbar">
-        <div class="brand-lockup"><span class="brand-mark">P</span><span class="brand-name">Pandoc Markdown Editor</span><span class="version-tag">1.3.4</span></div>
+        <div class="brand-lockup"><span class="brand-mark">P</span><span class="brand-name">Pandoc Markdown Editor</span><span class="version-tag">1.3.5</span></div>
         <nav class="menu-bar" aria-label="Application menu">
           <button class="menu-trigger" data-menu="File">File</button>
           <button class="menu-trigger" data-menu="Edit">Edit</button>
@@ -672,7 +672,7 @@ function openCitationManager(existingNode = null) {
   const styleOptions = state.cslStyleCatalog.map(style => [style.key, style.title, style.group]);
   const yaml = splitFrontmatter(doc.content).yaml;
   const cslUrl = yaml.match(/^csl:\s*(.+)$/m)?.[1]?.trim().replace(/^['"]|['"]$/g, '') || '';
-  dialog.innerHTML = `<form method="dialog" class="citation-dialog-form"><div class="dialog-head"><h2>${existingNode ? 'Edit citation' : 'Citation workspace'}</h2><button type="button" class="dialog-close" id="citation-close" aria-label="Close">×</button></div><div class="dialog-content citation-dialog-content">
+  dialog.innerHTML = `<div class="citation-dialog-form"><div class="dialog-head"><h2>${existingNode ? 'Edit citation' : 'Citation workspace'}</h2><button type="button" class="dialog-close" id="citation-close" aria-label="Close">×</button></div><div class="dialog-content citation-dialog-content">
     <div class="citation-workspace-toolbar"><p>References stay in this document's temporary local library. Only cited entries are embedded in the Markdown <code>references</code> metadata.</p><button type="button" class="secondary-button" id="citation-import">Import BibTeX</button></div>
     <div class="citation-search-row"><label class="dialog-label" for="citation-search">Search references<input id="citation-search" type="search" placeholder="Search by author, title, or citation key" autocomplete="off"></label><button type="button" class="secondary-button" id="citation-search-run">Search</button></div>
     <div class="citation-results" aria-label="Citation search results">
@@ -684,21 +684,21 @@ function openCitationManager(existingNode = null) {
     <label class="dialog-label">Pandoc citation syntax<textarea id="citation-source" class="citation-source-input" rows="2" spellcheck="false" placeholder="[@doe2024; @smith2022]">${escapeHtml(existingSource)}</textarea></label>
     <div class="citation-style-fields"><label class="dialog-label">Built-in CSL style<select id="citation-style">${styleOptions.map(([value,label,group]) => `<option value="${value}" ${value === state.citationDialogStyle ? 'selected' : ''}>${escapeHtml(label)} · ${escapeHtml(group)}</option>`).join('')}</select></label><label class="dialog-label">External CSL URL (optional)<input id="citation-csl-url" placeholder="https://example.com/style.csl" value="${escapeHtml(cslUrl)}"></label></div>
     <p class="muted-copy">The built-in CSL catalogue is bundled locally, but a citeproc engine is not yet bundled. The selected style is saved as editor metadata and currently drives only an approximate preview; it does not automatically set Pandoc's <code>csl:</code> field. Supply a resolvable CSL file path or URL in that field when converting with Pandoc.</p>
-  </div><div class="dialog-actions"><button type="button" class="secondary-button" id="citation-cancel">Cancel</button><button type="submit" class="primary-button" id="citation-submit" value="save">${existingNode ? 'Update Citation' : 'Insert Citation'}</button></div></form>`;
+  </div><div class="dialog-actions"><button type="button" class="secondary-button" id="citation-cancel">Cancel</button><button type="button" class="primary-button" id="citation-submit">${existingNode ? 'Update Citation' : 'Insert Citation'}</button></div></div>`;
   renderCitationReferenceList();
   dialog.showModal();
-  const form = $('.citation-dialog-form', dialog);
+  const workspace = $('.citation-dialog-form', dialog);
   const searchInput = $('#citation-search');
   const performSearch = () => runCitationSearch({ focusFirst: false });
   searchInput.addEventListener('input', performSearch);
   searchInput.addEventListener('keydown', event => {
     if (event.key !== 'Enter') return;
-    // The dialog uses form method="dialog". Without this guard Enter submits
-    // the form and closes the entire citation workspace instead of searching.
+    // Handle Enter as a search action rather than allowing any implicit
+    // keyboard submission to interfere with the open citation workspace.
     event.preventDefault();
     runCitationSearch({ focusFirst: true });
   });
-  form.addEventListener('keydown', event => {
+  workspace.addEventListener('keydown', event => {
     if (event.key === 'Enter' && event.target !== searchInput && event.target.tagName !== 'TEXTAREA' && event.target.id !== 'citation-submit') event.preventDefault();
   });
   $('#citation-search-run').addEventListener('click', performSearch);
@@ -712,9 +712,10 @@ function openCitationManager(existingNode = null) {
     const field = $(`#${id}`);
     field.addEventListener(field.type === 'checkbox' ? 'change' : 'input', () => { state.citationDialogSyntaxOptionsChanged = true; });
   });
-  form.addEventListener('submit', event => {
-    event.preventDefault();
-    if (event.submitter?.id !== 'citation-submit') return;
+  // This workspace is deliberately not a form: a native method=dialog
+  // submission can close the modal without reliably running the save path.
+  // Commit from the explicit button click, then close only after success.
+  $('#citation-submit').addEventListener('click', () => {
     if (!saveCitationDialog(existingNode)) return;
     dialog.close('save');
     showToast(existingNode ? 'Citation updated.' : 'Citation inserted.');
@@ -1015,7 +1016,7 @@ function showAbout() {
   const repo = PROJECT_LINKS.repositoryUrl ? `<a href="${escapeHtml(PROJECT_LINKS.repositoryUrl)}" target="_blank" rel="noopener noreferrer">Project repository</a>` : '<span class="muted-copy">Repository link will be configured after repository creation.</span>';
   const docs = `<a href="${escapeHtml(PROJECT_LINKS.documentationUrl)}" target="_blank" rel="noopener noreferrer">README / documentation</a>`;
   const license = `<a href="${escapeHtml(PROJECT_LINKS.licenseUrl)}" target="_blank" rel="noopener noreferrer">GNU GPL v3.0 license</a>`;
-  openDialog('About Pandoc Markdown Editor', `<div class="about-mark"><span class="brand-mark large">P</span><div><strong>Pandoc Markdown Editor v1.3.4</strong><p>Browser-based editor for Pandoc Markdown.</p></div></div><dl class="about-details"><dt>Format</dt><dd>Pandoc Markdown</dd><dt>Version</dt><dd>1.3.4</dd><dt>Project</dt><dd>${repo}</dd><dt>Documentation</dt><dd>${docs}</dd><dt>License</dt><dd>${license}</dd><dt>Storage</dt><dd>Local browser storage</dd></dl>`, [{ label: 'Close', value: 'close', primary: true }]);
+  openDialog('About Pandoc Markdown Editor', `<div class="about-mark"><span class="brand-mark large">P</span><div><strong>Pandoc Markdown Editor v1.3.5</strong><p>Browser-based editor for Pandoc Markdown.</p></div></div><dl class="about-details"><dt>Format</dt><dd>Pandoc Markdown</dd><dt>Version</dt><dd>1.3.5</dd><dt>Project</dt><dd>${repo}</dd><dt>Documentation</dt><dd>${docs}</dd><dt>License</dt><dd>${license}</dd><dt>Storage</dt><dd>Local browser storage</dd></dl>`, [{ label: 'Close', value: 'close', primary: true }]);
 }
 
 function showShortcuts() {

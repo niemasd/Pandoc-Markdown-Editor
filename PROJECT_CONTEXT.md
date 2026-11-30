@@ -2,7 +2,7 @@
 
 > **Purpose:** This document carries the product decisions and implementation context into a future ChatGPT conversation. Read it before proposing changes or editing the code.
 >
-> **Application version:** 1.3.4 (citation edit/update workflow fix; citation reference-results visibility hotfix; inline math serialization and service-worker refresh fixes; CSL processor still outstanding; not feature-complete)
+> **Application version:** 1.3.5 (citation insert/update action regression fix; citation edit/update workflow fix; citation reference-results visibility hotfix; inline math serialization and service-worker refresh fixes; CSL processor still outstanding; not feature-complete)
 > **Specification status:** The product specification was reviewed and approved by the user before implementation.
 > **Hosting target:** GitHub Pages, static site, no backend.
 > **License:** GNU General Public License v3.0 (`GPL-3.0`).
@@ -449,6 +449,16 @@ Build output is written to `dist/`. Node.js 20 or later is specified in the READ
 
 **Important citation limitation:** the build environment did not have citeproc-js or Citation.js installed, its npm cache did not contain either package, and outbound npm/GitHub package downloads failed. The CSL style and locale *data* are bundled, but a citeproc runtime has not been added. Existing in-canvas citation and bibliography formatting therefore remains simplified/approximate. Do not describe version 1.2.0 as having full CSL processing. The user has already approved integrating a true offline CSL processor; this remains a priority for the next milestone. A compatible runtime and license must be vendored and integrated before style-accurate preview can be claimed.
 
+
+### Implemented in citation insertion regression hotfix milestone 1.3.5
+
+- Fixed a regression introduced in 1.3.4 that could close the native Citation workspace dialog without actually saving the new or updated citation. The workspace used a `<form method="dialog">`; relying on its submit event to prevent native dialog submission was not dependable across browser behavior.
+- Removed the workspace form wrapper, changed the **Insert Citation** / **Update Citation** control to `type="button"`, and moved the save action to its explicit `click` handler. The handler now validates and commits the citation first, then closes the dialog, and displays the success notification only after the save succeeds. A failed validation leaves the workspace open and preserves the user's inputs.
+- Kept Enter-key protections for search and other inputs; the primary button remains keyboard-operable because it is a real button.
+- Added a regression test that verifies a new citation's selected reference keys are converted into Pandoc syntax, as well as tests that enforce the explicit-click-before-close flow and verify that new citation insertion calls the editor insertion helper with cited-reference synchronization enabled.
+- Bumped the app/package/service-worker cache version to 1.3.5 so installed clients do not retain the prior citation action code.
+
+**Validation:** `npm test` passes all 23 Node tests; `npm run build` succeeds; all application and build-script JavaScript passes `node --check`; all 120 service-worker precache paths exist in the generated build with no duplicate entries. Browser interaction testing remains deferred at the user's request.
 
 ### Implemented in citation editing/update hotfix milestone 1.3.4
 

@@ -60,3 +60,17 @@ test('an unchanged selection preserves the original citation syntax', () => {
   assert.equal(result.regenerated, false);
 });
 
+
+test('a new citation generates Pandoc syntax from the selected references on insert', () => {
+  const result = resolveCitationSourceForSave({
+    source: '',
+    originalSelection: [],
+    selectedReferences: ['doe2024'],
+    buildOptions: options
+  });
+  assert.deepEqual(result, {
+    source: '[@doe2024]',
+    regenerated: true,
+    selectionChanged: true
+  });
+});
