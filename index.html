@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#f7f7f5" />
+    <meta name="description" content="A browser-based WYSIWYG editor for Pandoc Markdown." />
+    <title>Pandoc Markdown Editor</title>
+    <link rel="icon" href="./icon.svg" type="image/svg+xml" />
+    <link rel="manifest" href="./manifest.webmanifest" />
+    <link rel="stylesheet" href="./src/styles.css" />
+    <script type="module" src="./src/main.js"></script>
+  </head>
+  <body>
+    <div id="app" aria-live="off"></div>
+    <dialog id="app-dialog" class="app-dialog"></dialog>
+    <input id="file-input" type="file" accept=".md,.markdown,.txt,text/markdown,text/plain" hidden />
+    <input id="image-input" type="file" accept="image/*" hidden />
+    <input id="backup-input" type="file" accept=".pmebackup,.json,application/json" hidden />
+    <input id="settings-input" type="file" accept=".json,application/json" hidden />
+  </body>
+</html>

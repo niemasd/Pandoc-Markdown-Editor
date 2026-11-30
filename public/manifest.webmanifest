@@ -1,0 +1,13 @@
+{
+  "name": "Pandoc Markdown Editor",
+  "short_name": "Pandoc Editor",
+  "description": "A browser-based WYSIWYG editor for Pandoc Markdown.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#f4f5f4",
+  "theme_color": "#f7f7f5",
+  "icons": [
+    { "src": "./icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable" }
+  ]
+}
