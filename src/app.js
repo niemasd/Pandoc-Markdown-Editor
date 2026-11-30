@@ -7,6 +7,7 @@ import { DEFAULT_SETTINGS, mergeSettings, validateSettingsImport } from './core/
 import { uid, downloadBlob, safeFilename, escapeHtml, encodeBase64Utf8, decodeBase64Utf8 } from './core/utils.js';
 import { PROJECT_LINKS } from './project-config.js';
 import { parseBibTeX, parseCslYaml, serializeCslYaml, extractCslYamlBlocks, replaceYamlTopLevelBlock, citationKeys, citedReferenceIds, citationPreview, formatReferenceSummary, filterCitationReferences, buildPandocCitation } from './core/citations.js';
+import { resolveCitationSourceForSave } from './core/citation-edit.js';
 import { extractFootnoteDefinitions, upsertFootnoteDefinition, nextFootnoteId } from './core/footnotes.js';
 import { mathNodeHtml, mathBlockToHtml, renderMathNodes, normalizeMathSource } from './core/math.js';
 import { CSL_STYLE_CATALOG } from './core/csl-catalog.js';
@@ -24,7 +25,7 @@ const state = {
   documents: [], activeId: null, mode: 'interactive', settings: { ...DEFAULT_SETTINGS },
   focusMode: false, autosaveTimer: null, autosaveInProgress: false, lastSavedAt: null, cslStyleCatalog: CSL_STYLE_CATALOG,
   storageAvailable: true, sidebarVisible: true, activePane: 'interactive',
-  appVersion: '1.3.3', findTerm: '', findReplace: false, pendingInsertion: null, citationDialogStyle: 'apa', citationDialogEditing: null
+  appVersion: '1.3.4', findTerm: '', findReplace: false, pendingInsertion: null, citationDialogStyle: 'apa', citationDialogEditing: null, citationDialogOriginalSelection: [], citationDialogSourceManuallyEdited: false, citationDialogSyntaxOptionsChanged: false
 };
 
 function currentDoc() { return state.documents.find(doc => doc.id === state.activeId) || null; }
@@ -43,7 +44,7 @@ function makeShell() {
   $('#app').innerHTML = `
     <div class="application" id="application">
       <header class="topbar">
-        <div class="brand-lockup"><span class="brand-mark">P</span><span class="brand-name">Pandoc Markdown Editor</span><span class="version-tag">1.3.3</span></div>
+        <div class="brand-lockup"><span class="brand-mark">P</span><span class="brand-name">Pandoc Markdown Editor</span><span class="version-tag">1.3.4</span></div>
         <nav class="menu-bar" aria-label="Application menu">
           <button class="menu-trigger" data-menu="File">File</button>
           <button class="menu-trigger" data-menu="Edit">Edit</button>
@@ -587,17 +588,74 @@ function runCitationSearch({ focusFirst = false } = {}) {
   }
 }
 
-function buildCitationSourceFromDialog() {
-  const ids = [...(state.citationDialogSelected || [])];
-  if (!ids.length) { showToast('Select at least one reference.', 'warning'); return; }
-  const source = buildPandocCitation(ids, {
+function citationBuildOptionsFromDialog() {
+  return {
     prefix: $('#citation-prefix').value,
     locator: $('#citation-locator').value,
     suffix: $('#citation-suffix').value,
     suppressAuthor: $('#citation-suppress-author').checked,
     authorInText: $('#citation-author-in-text').checked
+  };
+}
+
+function buildCitationSourceFromDialog() {
+  const ids = [...(state.citationDialogSelected || [])];
+  if (!ids.length) { showToast('Select at least one reference.', 'warning'); return; }
+  $('#citation-source').value = buildPandocCitation(ids, citationBuildOptionsFromDialog());
+  state.citationDialogSourceManuallyEdited = false;
+  state.citationDialogSyntaxOptionsChanged = false;
+}
+
+function saveCitationDialog(existingNode = null) {
+  const sourceField = $('#citation-source');
+  const resolved = resolveCitationSourceForSave({
+    source: sourceField?.value || '',
+    originalSelection: state.citationDialogOriginalSelection,
+    selectedReferences: [...(state.citationDialogSelected || [])],
+    sourceManuallyEdited: state.citationDialogSourceManuallyEdited,
+    syntaxOptionsChanged: state.citationDialogSyntaxOptionsChanged,
+    buildOptions: citationBuildOptionsFromDialog()
   });
-  $('#citation-source').value = source;
+  if (resolved.regenerated && sourceField) sourceField.value = resolved.source;
+  const source = resolved.source;
+  if (!source || !citationKeys(source).length) {
+    showToast('Select at least one reference or enter valid Pandoc citation syntax.', 'warning');
+    return false;
+  }
+
+  const current = currentDoc();
+  if (!current) return false;
+  const style = $('#citation-style')?.value || 'apa';
+  const url = $('#citation-csl-url')?.value.trim() || '';
+  if (url) {
+    try {
+      const parsed = new URL(url);
+      if (!['http:', 'https:'].includes(parsed.protocol)) throw new Error('Only HTTP(S) CSL URLs are supported.');
+    } catch (error) {
+      showToast(error.message || 'Enter a valid HTTP(S) CSL URL.', 'warning');
+      return false;
+    }
+  }
+
+  current.citationStyle = style;
+  if (existingNode) {
+    const canvas = $('#document-canvas');
+    if (!canvas.contains(existingNode)) {
+      showToast('The citation is no longer in the current editor. Close this workspace and reopen the citation to update it.', 'warning');
+      return false;
+    }
+    existingNode.dataset.citation = encodeBase64Utf8(source);
+    const body = htmlToMarkdown(canvas);
+    let nextYaml = splitFrontmatter(current.content).yaml;
+    nextYaml = embedCitedReferences(nextYaml, body, citationLibraryFor(current));
+    nextYaml = setYamlScalar(nextYaml, 'markdown_editor_csl_style', style);
+    nextYaml = url ? setYamlScalar(nextYaml, 'csl', url) : replaceYamlTopLevelBlock(nextYaml, 'csl', '');
+    updateDocumentContent(current, combineFrontmatter(nextYaml, body), { coalesce: false });
+    renderDocument({ focus: true });
+  } else {
+    applyEditorInsertion(source, `<span class="pme-citation" contenteditable="false" data-citation="${encodeBase64Utf8(source)}">${escapeHtml(source)}</span>`, body => body, { citationStyle: style, cslUrl: url, syncCitations: true });
+  }
+  return true;
 }
 
 function openCitationManager(existingNode = null) {
@@ -607,6 +665,9 @@ function openCitationManager(existingNode = null) {
   state.citationDialogEditing = existingNode;
   const existingSource = existingNode ? decodeBase64Utf8(existingNode.dataset.citation || '') : '';
   state.citationDialogSelected = new Set(citationKeys(existingSource));
+  state.citationDialogOriginalSelection = [...state.citationDialogSelected];
+  state.citationDialogSourceManuallyEdited = false;
+  state.citationDialogSyntaxOptionsChanged = false;
   state.citationDialogStyle = doc.citationStyle || 'apa';
   const styleOptions = state.cslStyleCatalog.map(style => [style.key, style.title, style.group]);
   const yaml = splitFrontmatter(doc.content).yaml;
@@ -618,7 +679,7 @@ function openCitationManager(existingNode = null) {
       <p id="citation-search-status" class="muted-copy citation-search-status" aria-live="polite"></p>
       <div id="citation-reference-list" class="citation-reference-list" role="group" aria-label="Matching references"></div>
     </div>
-    <p class="muted-copy citation-selection-help">Select one or more references, then choose <strong>Use selected references</strong> to create the Pandoc citation syntax. Finally select <strong>Insert Citation</strong>.</p>
+    <p class="muted-copy citation-selection-help">Select one or more references. Your selection is applied automatically when you insert or update; <strong>Use selected references</strong> previews the generated Pandoc syntax. You can also edit the syntax directly.</p>
     <details class="citation-options" open><summary>Citation details</summary><div class="citation-fields"><label class="dialog-label">Prefix<input id="citation-prefix" placeholder="e.g. see"></label><label class="dialog-label">Locator<input id="citation-locator" placeholder="e.g. pp. 12–15"></label><label class="dialog-label">Suffix<input id="citation-suffix" placeholder="e.g. and emphasis added"></label><label class="check-option"><input type="checkbox" id="citation-suppress-author"> Suppress author (-@key)</label><label class="check-option"><input type="checkbox" id="citation-author-in-text"> Author-in-text form</label></div><button type="button" class="secondary-button" id="citation-build">Use selected references</button></details>
     <label class="dialog-label">Pandoc citation syntax<textarea id="citation-source" class="citation-source-input" rows="2" spellcheck="false" placeholder="[@doe2024; @smith2022]">${escapeHtml(existingSource)}</textarea></label>
     <div class="citation-style-fields"><label class="dialog-label">Built-in CSL style<select id="citation-style">${styleOptions.map(([value,label,group]) => `<option value="${value}" ${value === state.citationDialogStyle ? 'selected' : ''}>${escapeHtml(label)} · ${escapeHtml(group)}</option>`).join('')}</select></label><label class="dialog-label">External CSL URL (optional)<input id="citation-csl-url" placeholder="https://example.com/style.csl" value="${escapeHtml(cslUrl)}"></label></div>
@@ -638,43 +699,32 @@ function openCitationManager(existingNode = null) {
     runCitationSearch({ focusFirst: true });
   });
   form.addEventListener('keydown', event => {
-    if (event.key === 'Enter' && event.target !== searchInput && event.target.tagName !== 'TEXTAREA') event.preventDefault();
-  });
-  form.addEventListener('submit', event => {
-    if (event.submitter?.id !== 'citation-submit') event.preventDefault();
+    if (event.key === 'Enter' && event.target !== searchInput && event.target.tagName !== 'TEXTAREA' && event.target.id !== 'citation-submit') event.preventDefault();
   });
   $('#citation-search-run').addEventListener('click', performSearch);
   $('#citation-close').addEventListener('click', () => dialog.close('cancel'));
   $('#citation-cancel').addEventListener('click', () => dialog.close('cancel'));
   $('#citation-import').addEventListener('click', () => citationInput.click());
   $('#citation-build').addEventListener('click', buildCitationSourceFromDialog);
+  $('#citation-source').addEventListener('input', () => { state.citationDialogSourceManuallyEdited = true; });
   $('#citation-style').addEventListener('change', event => { state.citationDialogStyle = event.target.value; });
+  ['citation-prefix', 'citation-locator', 'citation-suffix', 'citation-suppress-author', 'citation-author-in-text'].forEach(id => {
+    const field = $(`#${id}`);
+    field.addEventListener(field.type === 'checkbox' ? 'change' : 'input', () => { state.citationDialogSyntaxOptionsChanged = true; });
+  });
+  form.addEventListener('submit', event => {
+    event.preventDefault();
+    if (event.submitter?.id !== 'citation-submit') return;
+    if (!saveCitationDialog(existingNode)) return;
+    dialog.close('save');
+    showToast(existingNode ? 'Citation updated.' : 'Citation inserted.');
+  });
   dialog.addEventListener('close', () => {
-    const result = dialog.returnValue;
-    if (result !== 'save') { state.pendingInsertion = null; state.citationDialogEditing = null; return; }
-    const source = $('#citation-source')?.value.trim();
-    if (!source || !citationKeys(source).length) { showToast('Enter valid Pandoc citation syntax before inserting.', 'warning'); state.pendingInsertion = null; return; }
-    const current = currentDoc(); if (!current) return;
-    const style = $('#citation-style')?.value || 'apa';
-    const url = $('#citation-csl-url')?.value.trim() || '';
-    if (url) {
-      try { const parsed = new URL(url); if (!['http:', 'https:'].includes(parsed.protocol)) throw new Error('Only HTTP(S) CSL URLs are supported.'); }
-      catch (error) { showToast(error.message || 'Enter a valid HTTP(S) CSL URL.', 'warning'); state.pendingInsertion = null; return; }
-    }
-    current.citationStyle = style;
-    if (existingNode) {
-      existingNode.dataset.citation = encodeBase64Utf8(source);
-      const body = htmlToMarkdown($('#document-canvas'));
-      let nextYaml = splitFrontmatter(current.content).yaml;
-      nextYaml = embedCitedReferences(nextYaml, body, citationLibraryFor(current));
-      nextYaml = setYamlScalar(nextYaml, 'markdown_editor_csl_style', style);
-      nextYaml = url ? setYamlScalar(nextYaml, 'csl', url) : replaceYamlTopLevelBlock(nextYaml, 'csl', '');
-      updateDocumentContent(current, combineFrontmatter(nextYaml, body), { coalesce: false });
-      renderDocument({ focus: true });
-    } else {
-      applyEditorInsertion(source, `<span class="pme-citation" contenteditable="false" data-citation="${encodeBase64Utf8(source)}">${escapeHtml(source)}</span>`, body => body, { citationStyle: style, cslUrl: url, syncCitations: true });
-    }
-    state.pendingInsertion = null; state.citationDialogEditing = null;
+    state.pendingInsertion = null;
+    state.citationDialogEditing = null;
+    state.citationDialogOriginalSelection = [];
+    state.citationDialogSourceManuallyEdited = false;
+    state.citationDialogSyntaxOptionsChanged = false;
   }, { once: true });
 }
 
@@ -965,7 +1015,7 @@ function showAbout() {
   const repo = PROJECT_LINKS.repositoryUrl ? `<a href="${escapeHtml(PROJECT_LINKS.repositoryUrl)}" target="_blank" rel="noopener noreferrer">Project repository</a>` : '<span class="muted-copy">Repository link will be configured after repository creation.</span>';
   const docs = `<a href="${escapeHtml(PROJECT_LINKS.documentationUrl)}" target="_blank" rel="noopener noreferrer">README / documentation</a>`;
   const license = `<a href="${escapeHtml(PROJECT_LINKS.licenseUrl)}" target="_blank" rel="noopener noreferrer">GNU GPL v3.0 license</a>`;
-  openDialog('About Pandoc Markdown Editor', `<div class="about-mark"><span class="brand-mark large">P</span><div><strong>Pandoc Markdown Editor v1.3.3</strong><p>Browser-based editor for Pandoc Markdown.</p></div></div><dl class="about-details"><dt>Format</dt><dd>Pandoc Markdown</dd><dt>Version</dt><dd>1.3.3</dd><dt>Project</dt><dd>${repo}</dd><dt>Documentation</dt><dd>${docs}</dd><dt>License</dt><dd>${license}</dd><dt>Storage</dt><dd>Local browser storage</dd></dl>`, [{ label: 'Close', value: 'close', primary: true }]);
+  openDialog('About Pandoc Markdown Editor', `<div class="about-mark"><span class="brand-mark large">P</span><div><strong>Pandoc Markdown Editor v1.3.4</strong><p>Browser-based editor for Pandoc Markdown.</p></div></div><dl class="about-details"><dt>Format</dt><dd>Pandoc Markdown</dd><dt>Version</dt><dd>1.3.4</dd><dt>Project</dt><dd>${repo}</dd><dt>Documentation</dt><dd>${docs}</dd><dt>License</dt><dd>${license}</dd><dt>Storage</dt><dd>Local browser storage</dd></dl>`, [{ label: 'Close', value: 'close', primary: true }]);
 }
 
 function showShortcuts() {

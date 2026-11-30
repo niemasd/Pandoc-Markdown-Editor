@@ -2,7 +2,7 @@
 
 A browser-based editor for Pandoc Markdown. The project is designed for static hosting on GitHub Pages, with local browser recovery and no application server.
 
-**Current application version:** 1.3.3  
+**Current application version:** 1.3.4  
 **License:** GNU GPL v3.0 (`GPL-3.0`)
 
 ## Run locally
@@ -34,9 +34,9 @@ Pull requests receive a build verification workflow. Dependabot checks npm metad
 
 ## Current implementation status
 
-Version 1.3.3 fixes a citation-results layout bug: the search count could update while the matching-reference panel collapsed to zero height inside the height-constrained flex dialog. The results region and list now resist flex shrinking, retain a visible minimum height, and remain independently scrollable for large libraries. A layout regression test guards these sizing rules. Run `npm test` and `npm run build` to validate and produce the static deployment directory. Browser testing is intentionally not part of this milestone.
+Version 1.3.4 fixes editing existing citations. Citation changes are now committed directly from the dialog submit handler before the modal closes. Changed reference selections and citation-detail fields are applied automatically when Update Citation is selected; manually edited Pandoc syntax takes precedence. The document is rerendered using the updated citation style, and a root-level citation node now serializes from its stored Pandoc source rather than its preview label. Run `npm test` and `npm run build` to validate and produce the static deployment directory. Browser testing remains deferred.
 
-Implemented in version 1.1.0 and updated through version 1.3.3:
+Implemented in version 1.1.0 and updated through version 1.3.4:
 
 - Static app shell and responsive desktop/tablet layout.
 - Interactive, Source, and Side-by-Side editing modes.
@@ -46,12 +46,12 @@ Implemented in version 1.1.0 and updated through version 1.3.3:
 - Browser IndexedDB session recovery, configurable autosave delay, and Ctrl/Cmd+S recovery snapshots.
 - Undo/redo snapshots, recovery backup export/import, and settings export/import.
 - Basic search/replace, issue notices, browser spellcheck toggle, theme and typography preferences.
-- **Citation workspace:** import BibTeX, search per-document references by author, title, or citation key, select references, build/edit Pandoc citation syntax, select an in-editor preview style, and optionally set a CSL URL in `csl:` metadata. Search filters as you type; Enter executes the search and focuses the first result instead of submitting/closing the dialog. Import notifications appear above the open workspace. To insert a citation: select reference checkboxes, choose **Use selected references**, then choose **Insert Citation**. Exact duplicates are skipped; conflicting citation keys are preserved under a suffixed key rather than merged. Only references detected as cited are written to the document's CSL `references` YAML metadata. Unused imports remain in the temporary local workspace while the document session is open.
+- **Citation workspace:** import BibTeX, search per-document references by author, title, or citation key, select references, build/edit Pandoc citation syntax, select an in-editor preview style, and optionally set a CSL URL in `csl:` metadata. Search filters as you type; Enter executes the search and focuses the first result instead of submitting/closing the dialog. Import notifications appear above the open workspace. To insert or edit a citation: select reference checkboxes and choose **Insert Citation** or **Update Citation**; a changed selection is converted into Pandoc syntax automatically. **Use selected references** previews the generated syntax. Manually edited Pandoc syntax takes precedence over the checkboxes. Double-click an existing in-text citation to edit it. Exact duplicates are skipped; conflicting citation keys are preserved under a suffixed key rather than merged. Only references detected as cited are written to the document's CSL `references` YAML metadata. Unused imports remain in the temporary local workspace while the document session is open.
 - **Footnotes:** insert and click-to-edit standard Pandoc `[^id]` footnotes and `^[inline notes]`; definitions remain in Markdown source.
 - **Math:** insert and edit inline and display LaTeX using `$…$`, `\(…\)`, `$$…$$`, and `\[…\]`. The Insert Math dialog normalizes already-delimited input, emits single-dollar inline math or multiline display delimiters, and avoids double wrapping. MathJax 3.2.1 is bundled locally with its CommonHTML fonts and the Physics extension; TeX is rendered in the browser without a CDN request, while the exact LaTeX source is retained for Markdown serialization.
 - **Image conversion:** select external Markdown image URLs and batch-fetch them into Base64 data URLs. Duplicate URLs are fetched once. CORS-blocked, non-image, oversized, and failed responses remain unchanged and are reported.
 - **CSL data catalogue:** 15 curated CSL styles and 56 locale files are bundled locally. The citation workspace offers the styles by their official titles and category. The style and locale assets are cached by the service worker for offline access.
-- PWA manifest and offline application-shell caching, including citation, footnote, math, CSL, and MathJax assets. Version 1.3.3 retains network-first refresh for navigations and app resources with offline cache fallback, avoiding stale cached HTML/JS combinations during ordinary refreshes. The citation-workspace notification is mounted in the open modal top layer so it remains visible during BibTeX import.
+- PWA manifest and offline application-shell caching, including citation, footnote, math, CSL, and MathJax assets. Version 1.3.4 retains network-first refresh for navigations and app resources with offline cache fallback, avoiding stale cached HTML/JS combinations during ordinary refreshes. The citation-workspace notification is mounted in the open modal top layer so it remains visible during BibTeX import.
 - GitHub Actions Pages deployment, PR build verification, and Dependabot configuration.
 
 ## Known limitations and not yet implemented to the full specification

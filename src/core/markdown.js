@@ -186,6 +186,10 @@ function serializeBlock(node) {
   if (node.nodeType !== Node.ELEMENT_NODE) return '';
   const el = node;
   if (el.dataset.raw) return decodeBase64Utf8(el.dataset.raw);
+  // Citation tokens can appear as direct children of the editor root after
+  // insertion into an empty canvas. Preserve the Pandoc source rather than
+  // serializing the human-readable citation preview.
+  if (el.classList.contains('pme-citation')) return serializeInline(el);
   if (el.classList.contains('pme-math-display')) {
     const latex = decodeBase64Utf8(el.dataset.latex || ''); const delimiter = el.dataset.mathDelimiter || '$$';
     return delimiter === '\\[' ? `\\[\n${latex}\n\\]` : `$$\n${latex}\n$$`;

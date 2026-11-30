@@ -2,7 +2,7 @@
 
 > **Purpose:** This document carries the product decisions and implementation context into a future ChatGPT conversation. Read it before proposing changes or editing the code.
 >
-> **Application version:** 1.3.3 (citation reference-results visibility hotfix; inline math serialization and service-worker refresh fixes; CSL processor still outstanding; not feature-complete)
+> **Application version:** 1.3.4 (citation edit/update workflow fix; citation reference-results visibility hotfix; inline math serialization and service-worker refresh fixes; CSL processor still outstanding; not feature-complete)
 > **Specification status:** The product specification was reviewed and approved by the user before implementation.
 > **Hosting target:** GitHub Pages, static site, no backend.
 > **License:** GNU General Public License v3.0 (`GPL-3.0`).
@@ -449,6 +449,19 @@ Build output is written to `dist/`. Node.js 20 or later is specified in the READ
 
 **Important citation limitation:** the build environment did not have citeproc-js or Citation.js installed, its npm cache did not contain either package, and outbound npm/GitHub package downloads failed. The CSL style and locale *data* are bundled, but a citeproc runtime has not been added. Existing in-canvas citation and bibliography formatting therefore remains simplified/approximate. Do not describe version 1.2.0 as having full CSL processing. The user has already approved integrating a true offline CSL processor; this remains a priority for the next milestone. A compatible runtime and license must be vendored and integrated before style-accurate preview can be claimed.
 
+
+### Implemented in citation editing/update hotfix milestone 1.3.4
+
+- Reworked the Citation workspace save path so Insert Citation / Update Citation is handled by the form `submit` event. The app now validates and applies the citation/document changes before explicitly closing the native dialog, instead of relying on a `close` event to read form state and mutate the document after modal closure.
+- Existing-citation edits verify that the captured citation node is still attached to the active document canvas before modifying it; otherwise, a visible warning asks the user to reopen the citation rather than silently losing the update.
+- Changed checkbox selections are converted into Pandoc citation syntax automatically when Insert Citation or Update Citation is pressed. Changes to prefix, locator, suffix, suppress-author, or author-in-text controls are also applied on save. The **Use selected references** button remains available to preview the generated syntax.
+- Manual edits to the Pandoc citation-syntax text area take precedence over the checkbox selection. This prevents the automatic builder from overwriting a user's deliberately authored syntax.
+- Citation style changes are committed to document metadata before the canvas is rerendered, so all citation previews refresh from the newly selected document style. The current style system is still an approximate preview; a full offline citeproc engine is not integrated.
+- Fixed serialization of a citation node that is a direct child of the editor root. The block serializer now uses the citation's stored Pandoc source rather than serializing its formatted preview label.
+- Added regression tests for changing one/multiple selected references, detail-field regeneration, manual syntax precedence, unchanged selections, submit-before-close behavior, attached-node validation, and root-level citation serialization.
+- Updated application/package/service-worker cache version to 1.3.4 and added the new citation-edit helper to the offline app-shell precache.
+
+**Validation:** `npm test` passes all 19 Node tests; JavaScript syntax checks and `npm run build` pass. Browser-based interaction testing remains deferred at the user's request.
 
 ### Implemented in citation-results layout hotfix milestone 1.3.3
 
