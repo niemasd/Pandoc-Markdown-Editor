@@ -1,3 +1,4 @@
+import packageJson from '../package.json' with { type: 'json' };
 import { markdownToHtml, htmlToMarkdown, findUnsupportedConstructs } from './core/markdown.js';
 import { splitFrontmatter, readCommonMetadata, updateYamlFields, combineFrontmatter, splitTopLevelYamlEntries, updateTopLevelYamlEntries } from './core/metadata.js';
 import { PANDOC_METADATA_FIELD_GROUPS, PANDOC_METADATA_KEYS } from './core/metadata-fields.js';
@@ -16,6 +17,8 @@ import { CSL_STYLE_CATALOG } from './core/csl-catalog.js';
 import { blockStyleValueFromTagName } from './core/editor-format.js';
 import { PANDOC_EXPORT_FORMAT_GROUPS, getPandocExportFormat, createPandocExportFilename, createPandocExportOptions } from './core/export-formats.js';
 
+const APP_VERSION = packageJson.version;
+
 const $ = (selector, root = document) => root.querySelector(selector);
 const $$ = (selector, root = document) => [...root.querySelectorAll(selector)];
 const dialog = $('#app-dialog');
@@ -31,7 +34,7 @@ const state = {
   focusMode: false, autosaveTimer: null, autosaveInProgress: false, lastSavedAt: null, cslStyleCatalog: CSL_STYLE_CATALOG,
   sidebarSections: { metadata: false, outline: false },
   storageAvailable: true, sidebarVisible: true, activePane: 'interactive',
-  appVersion: '1.4.2', findTerm: '', findReplace: false, pendingInsertion: null, citationDialogStyle: 'apa', citationDialogEditing: null, citationDialogOriginalSelection: [], citationDialogSourceManuallyEdited: false, citationDialogSyntaxOptionsChanged: false
+  appVersion: APP_VERSION, findTerm: '', findReplace: false, pendingInsertion: null, citationDialogStyle: 'apa', citationDialogEditing: null, citationDialogOriginalSelection: [], citationDialogSourceManuallyEdited: false, citationDialogSyntaxOptionsChanged: false
 };
 
 function currentDoc() { return state.documents.find(doc => doc.id === state.activeId) || null; }
@@ -50,7 +53,7 @@ function makeShell() {
   $('#app').innerHTML = `
     <div class="application" id="application">
       <header class="topbar">
-        <div class="brand-lockup"><span class="brand-mark">P</span><span class="brand-name">Pandoc Markdown Editor</span><span class="version-tag">1.4.2</span></div>
+        <div class="brand-lockup"><span class="brand-mark">P</span><span class="brand-name">Pandoc Markdown Editor</span><span class="version-tag">${APP_VERSION}</span></div>
         <nav class="menu-bar" aria-label="Application menu">
           <button class="menu-trigger" data-menu="File">File</button>
           <button class="menu-trigger" data-menu="Edit">Edit</button>
@@ -1322,7 +1325,7 @@ function showAbout() {
   const repo = PROJECT_LINKS.repositoryUrl ? `<a href="${escapeHtml(PROJECT_LINKS.repositoryUrl)}" target="_blank" rel="noopener noreferrer">Project repository</a>` : '<span class="muted-copy">Repository link will be configured after repository creation.</span>';
   const docs = `<a href="${escapeHtml(PROJECT_LINKS.documentationUrl)}" target="_blank" rel="noopener noreferrer">README / documentation</a>`;
   const license = `<a href="${escapeHtml(PROJECT_LINKS.licenseUrl)}" target="_blank" rel="noopener noreferrer">GNU GPL v3.0 license</a>`;
-  openDialog('About Pandoc Markdown Editor', `<div class="about-mark"><span class="brand-mark large">P</span><div><strong>Pandoc Markdown Editor v1.4.2</strong><p>Browser-based editor for Pandoc Markdown.</p></div></div><dl class="about-details"><dt>Format</dt><dd>Pandoc Markdown</dd><dt>Version</dt><dd>1.4.2</dd><dt>Project</dt><dd>${repo}</dd><dt>Documentation</dt><dd>${docs}</dd><dt>License</dt><dd>${license}</dd><dt>Storage</dt><dd>Local browser storage</dd></dl>`, [{ label: 'Close', value: 'close', primary: true }]);
+  openDialog('About Pandoc Markdown Editor', `<div class="about-mark"><span class="brand-mark large">P</span><div><strong>Pandoc Markdown Editor v${APP_VERSION}</strong><p>Browser-based editor for Pandoc Markdown.</p></div></div><dl class="about-details"><dt>Format</dt><dd>Pandoc Markdown</dd><dt>Version</dt><dd>${APP_VERSION}</dd><dt>Project</dt><dd>${repo}</dd><dt>Documentation</dt><dd>${docs}</dd><dt>License</dt><dd>${license}</dd><dt>Storage</dt><dd>Local browser storage</dd></dl>`, [{ label: 'Close', value: 'close', primary: true }]);
 }
 
 function showShortcuts() {
