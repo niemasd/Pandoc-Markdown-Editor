@@ -140,7 +140,6 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-
 .raw-label { display: block; font: 600 9px Inter,sans-serif; text-transform: uppercase; letter-spacing: .08em; color: var(--accent); }
 .pme-raw-inline { display: inline-block; padding: 0 3px; color: var(--warning); background: color-mix(in srgb, var(--warning) 10%, transparent); border-radius: 3px; font: .8em ui-monospace,monospace; cursor: pointer; }
 .pme-math { padding: 0 2px; color: var(--accent-strong); background: var(--accent-soft); border-radius: 3px; cursor: pointer; font-family: Georgia,serif; }
-.pme-inline-note { color: var(--muted); font: 10px Inter,sans-serif; }
 .source-pane { display: flex; position: relative; background: var(--panel); }
 .source-gutter { flex: 0 0 44px; overflow: hidden; padding: 21px 8px 30px 0; text-align: right; white-space: pre; color: #969d98; border-right: 1px solid var(--line); background: var(--panel-muted); font: 12px/1.65 ui-monospace,SFMono-Regular,Menlo,monospace; user-select: none; }
 #source-editor { display: block; flex: 1; width: 100%; min-height: 68vh; resize: none; border: 0; padding: 21px 23px 50px; outline: 0; background: transparent; color: var(--text); font: 12px/1.65 ui-monospace,SFMono-Regular,Menlo,monospace; tab-size: 2; white-space: pre; overflow: auto; }

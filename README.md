@@ -35,7 +35,7 @@ The production-ready static files are written to `dist/`. Run `npm test` to exec
 
 ## Architecture
 
-The application uses native browser APIs and modular JavaScript rather than a UI framework. MathJax and CSL data are local runtime assets. The only npm runtime dependency is the pinned `pandoc-wasm` package, which supplies the official Pandoc 3.9 WebAssembly binary and uses `@bjorn3/browser_wasi_shim` to provide the WASI environment. `npm ci` prepares browser-compatible files under the ignored `vendor/pandoc/` directory; the build copies those files into `dist/vendor/pandoc/`. No document content is sent to a conversion service.
+The application uses native browser APIs and modular JavaScript rather than a UI framework. MathJax and a curated citation-style catalogue are bundled locally. The only npm runtime dependency is the pinned `pandoc-wasm` package, which supplies the official Pandoc 3.9 WebAssembly binary and uses `@bjorn3/browser_wasi_shim` to provide the WASI environment. `npm ci` prepares browser-compatible files under the ignored `vendor/pandoc/` directory; the build copies those files into `dist/vendor/pandoc/`. No document content is sent to a conversion service.
 
 ## Privacy and storage
 
@@ -43,7 +43,7 @@ Documents and recovery data are stored in the current browser profile using Inde
 
 ## Third-party assets
 
-See [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md) for MathJax, Citation Style Language, Pandoc WebAssembly, and WASI shim attribution and license information. The CSL data files and Pandoc/WASI runtime are licensed separately from the application code.
+See [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md) for MathJax, Pandoc WebAssembly, and WASI shim attribution and license information. The citation-style catalogue contains preview metadata, not bundled CSL style or locale files.
 
 ## License
 
@@ -58,6 +58,11 @@ This project is distributed under the terms of the GNU General Public License, v
 
 - Pandoc Metadata includes a document-level option to number section headings in the Interactive view and supported Pandoc exports. Heading Markdown itself remains unchanged; the editor-only preference is stored in document metadata and omitted from exported document metadata.
 - The Edit menu labels the metadata editor **Pandoc Metadata**.
+
+## 1.4.7 changes
+
+- Removed unused CSL style and locale assets, obsolete Markdown autoformat helpers, and preferences with no active behavior.
+- Completed the service-worker precache for app modules, corrected recovery-backup version metadata, and streamlined the build and preview scripts.
 
 ## 1.4.6 changes
 

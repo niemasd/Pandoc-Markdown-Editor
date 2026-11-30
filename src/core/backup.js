@@ -1,3 +1,5 @@
+import packageJson from '../../package.json' with { type: 'json' };
+
 export const BACKUP_FORMAT = 'pandoc-markdown-editor-recovery';
 export const BACKUP_VERSION = 1;
 
@@ -6,7 +8,7 @@ export function buildBackup(session, exportedAt = new Date().toISOString()) {
     format: BACKUP_FORMAT,
     version: BACKUP_VERSION,
     exportedAt,
-    applicationVersion: '1.1.0',
+    applicationVersion: packageJson.version,
     session
   };
 }

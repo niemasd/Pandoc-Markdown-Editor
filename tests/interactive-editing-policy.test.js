@@ -46,21 +46,19 @@ test('formatting toolbar follows selection and resets to Paragraph after Enter l
   assert.match(appSource, /if \(event\.key === 'Enter'\) setTimeout\(\(\) => syncBlockStyleToolbar\(\{ resetIfOutside: true \}\), 0\)/);
 });
 
-test('removed automatic Markdown preference is absent from defaults and ignored in legacy settings', () => {
-  assert.equal(Object.hasOwn(DEFAULT_SETTINGS, 'automaticMarkdown'), false);
-  assert.equal(Object.hasOwn(mergeSettings({ automaticMarkdown: true }), 'automaticMarkdown'), false);
-  assert.equal(Object.hasOwn(validateSettingsImport({ automaticMarkdown: false, theme: 'dark' }), 'automaticMarkdown'), false);
+test('removed UI preferences are absent from defaults and ignored in legacy settings', () => {
+  for (const key of ['automaticMarkdown', 'syncScroll', 'sidebarVisible']) {
+    assert.equal(Object.hasOwn(DEFAULT_SETTINGS, key), false);
+    assert.equal(Object.hasOwn(mergeSettings({ [key]: true }), key), false);
+    assert.equal(Object.hasOwn(validateSettingsImport({ [key]: false, theme: 'dark' }), key), false);
+  }
+  assert.equal(Object.hasOwn(mergeSettings({ theme: 'dark', obsoletePreference: true }), 'obsoletePreference'), false);
+  assert.doesNotMatch(appSource, /pref-sync|syncScroll/);
 });
 
-test('legacy automatic Markdown preference is accepted but unrelated unknown settings remain invalid', () => {
-  assert.doesNotThrow(() => validateSettingsImport({ theme: 'light', automaticMarkdown: true }));
+test('legacy UI preferences are accepted while unrelated unknown settings remain invalid', () => {
+  assert.doesNotThrow(() => validateSettingsImport({
+    theme: 'light', automaticMarkdown: true, syncScroll: false, sidebarVisible: false
+  }));
   assert.throws(() => validateSettingsImport({ theme: 'light', madeUpSetting: true }), /unknown or unsupported/);
-});
-
-test('Undo and redo retain ordinary document snapshots without Markdown-conversion checkpoints', () => {
-  let history = createHistory('initial');
-  history = pushHistory(history, 'typed Markdown: *Hello*', { coalesce: true });
-  assert.equal(history.present, 'typed Markdown: *Hello*');
-  assert.equal(undoHistory(history).present, 'initial');
-  assert.equal(redoHistory(undoHistory(history)).present, 'typed Markdown: *Hello*');
 });

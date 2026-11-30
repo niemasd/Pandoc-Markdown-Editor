@@ -33,10 +33,10 @@ const citationInput = $('#citation-input');
 
 const state = {
   documents: [], activeId: null, mode: 'interactive', settings: { ...DEFAULT_SETTINGS },
-  focusMode: false, autosaveTimer: null, autosaveInProgress: false, lastSavedAt: null, cslStyleCatalog: CSL_STYLE_CATALOG,
+  focusMode: false, autosaveTimer: null, autosaveInProgress: false, cslStyleCatalog: CSL_STYLE_CATALOG,
   sidebarSections: { metadata: false, outline: false },
-  storageAvailable: true, sidebarVisible: true, activePane: 'interactive',
-  appVersion: APP_VERSION, findTerm: '', findReplace: false, pendingInsertion: null, citationDialogStyle: 'apa', citationDialogEditing: null, citationDialogOriginalSelection: [], citationDialogSourceManuallyEdited: false, citationDialogSyntaxOptionsChanged: false
+  sidebarVisible: true, activePane: 'interactive',
+  findReplace: false, pendingInsertion: null, citationDialogStyle: 'apa', citationDialogOriginalSelection: [], citationDialogSourceManuallyEdited: false, citationDialogSyntaxOptionsChanged: false
 };
 
 function currentDoc() { return state.documents.find(doc => doc.id === state.activeId) || null; }
@@ -291,12 +291,10 @@ async function saveRecovery() {
   state.autosaveInProgress = true;
   try {
     await saveSession(getSessionSnapshot());
-    state.lastSavedAt = new Date();
     setStatus('Recovery saved in this browser', 'saved');
     const estimate = await getStorageEstimate();
     if (estimate?.quota && estimate.usage / estimate.quota > 0.9) setStatus('Browser storage is nearly full', 'warning');
   } catch (error) {
-    state.storageAvailable = false;
     setStatus('Recovery storage unavailable', 'warning');
     showToast(`Recovery save failed: ${error.message}`, 'warning');
   } finally {
@@ -837,7 +835,6 @@ function openCitationManager(existingNode = null) {
   const doc = currentDoc();
   if (!doc) return;
   state.pendingInsertion = captureInsertionTarget();
-  state.citationDialogEditing = existingNode;
   const existingSource = existingNode ? decodeBase64Utf8(existingNode.dataset.citation || '') : '';
   state.citationDialogSelected = new Set(citationKeys(existingSource));
   state.citationDialogOriginalSelection = [...state.citationDialogSelected];
@@ -897,7 +894,6 @@ function openCitationManager(existingNode = null) {
   });
   dialog.addEventListener('close', () => {
     state.pendingInsertion = null;
-    state.citationDialogEditing = null;
     state.citationDialogOriginalSelection = [];
     state.citationDialogSourceManuallyEdited = false;
     state.citationDialogSyntaxOptionsChanged = false;
@@ -1254,7 +1250,6 @@ function openPreferences() {
     <label>Line spacing <output id="line-output">${s.lineHeight}</output><input id="pref-line" type="range" min="1.3" max="2.1" step="0.05" value="${s.lineHeight}"></label>
     <label>Maximum text width <output id="width-output">${s.maxWidth}</output> px<input id="pref-width" type="range" min="620" max="1100" step="20" value="${s.maxWidth}"></label>
     <label class="check-label"><input id="pref-spellcheck" type="checkbox" ${s.spellcheck ? 'checked' : ''}> Browser spellchecking</label>
-    <label class="check-label"><input id="pref-sync" type="checkbox" ${s.syncScroll ? 'checked' : ''}> Synchronize split-view scrolling</label>
   </div><div class="dialog-actions"><button class="secondary-button" value="cancel">Cancel</button><button class="primary-button" value="save">Save preferences</button></div></form>`;
   $('#pref-theme').value = s.theme; $('#pref-autosave').value = String(s.autosaveDelay); $('#pref-font').value = s.bodyFont;
   const updateOutputs = () => { $('#font-size-output').value = $('#pref-size').value; $('#line-output').value = $('#pref-line').value; $('#width-output').value = $('#pref-width').value; };
@@ -1266,8 +1261,7 @@ function openPreferences() {
       ...state.settings, theme: $('#pref-theme')?.value || s.theme,
       autosaveDelay: Number($('#pref-autosave')?.value || s.autosaveDelay), bodyFont: $('#pref-font')?.value || s.bodyFont,
       fontSize: Number($('#pref-size')?.value || s.fontSize), lineHeight: Number($('#pref-line')?.value || s.lineHeight),
-      maxWidth: Number($('#pref-width')?.value || s.maxWidth), spellcheck: Boolean($('#pref-spellcheck')?.checked),
-      syncScroll: Boolean($('#pref-sync')?.checked)
+      maxWidth: Number($('#pref-width')?.value || s.maxWidth), spellcheck: Boolean($('#pref-spellcheck')?.checked)
     };
     await savePreferences(state.settings).catch(() => {}); applyPreferences(); renderDocument();
   }, { once: true });
@@ -1618,7 +1612,6 @@ function bindEvents() {
   $('#source-editor').addEventListener('input', readSourceEditor);
   $('#source-editor').addEventListener('keydown', handleSourceListIndentation);
   $('#source-editor').addEventListener('scroll', () => { $('#source-gutter').scrollTop = $('#source-editor').scrollTop; });
-  $('#document-canvas').addEventListener('scroll', () => {});
   $('#document-canvas').addEventListener('paste', handlePaste);
   $('#document-canvas').addEventListener('click', event => {
     const citation = event.target.closest('.pme-citation'); if (citation) { event.preventDefault(); openCitationManager(citation); return; }
@@ -1739,7 +1732,7 @@ function insertImageMarkdown(name, dataUrl) {
   }
 }
 
-async function editRawNode(node) {
+function editRawNode(node) {
   const original = decodeBase64Utf8(node.dataset.raw);
   dialog.innerHTML = `<form method="dialog"><div class="dialog-head"><h2>Edit preserved source</h2><button class="dialog-close" value="cancel">×</button></div><div class="dialog-content"><p class="muted-copy">This construct is displayed as a source placeholder. Its contents are preserved in Markdown.</p><textarea id="raw-source-editor" class="large-textarea" spellcheck="false">${escapeHtml(original)}</textarea></div><div class="dialog-actions"><button class="secondary-button" value="cancel">Cancel</button><button class="primary-button" value="save">Apply source</button></div></form>`;
   dialog.showModal();
