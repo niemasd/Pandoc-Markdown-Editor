@@ -2,7 +2,7 @@
 
 > **Purpose:** This document carries the product decisions and implementation context into a future ChatGPT conversation. Read it before proposing changes or editing the code.
 >
-> **Application version:** 1.3.6 (citation insertion Range-API hotfix; citation insert/update action regression fix; citation edit/update workflow fix; citation reference-results visibility hotfix; inline math serialization and service-worker refresh fixes; CSL processor still outstanding; not feature-complete)
+> **Application version:** 1.3.7 (Interactive automatic Markdown conversion restoration; Help menu ordering; push-to-main test workflow; citation insertion Range-API hotfix; citation insert/update action regression fix; citation edit/update workflow fix; citation reference-results visibility hotfix; inline math serialization and service-worker refresh fixes; CSL processor still outstanding; not feature-complete)
 > **Specification status:** The product specification was reviewed and approved by the user before implementation.
 > **Hosting target:** GitHub Pages, static site, no backend.
 > **License:** GNU General Public License v3.0 (`GPL-3.0`).
@@ -155,7 +155,7 @@ When full WYSIWYG support is unavailable, show a recognizable best-effort repres
 
 Provide common formatting such as bold, italic, underline where supported, strikeout, superscript/subscript, highlight, inline code, and other Pandoc inline forms.
 
-Automatic Markdown parsing is enabled by default and can be toggled in Settings → Editing. Recognize common patterns such as `*...*`, `**...**`, heading markers, bullet and numbered list prefixes, blockquote prefixes, and backticks. Add other reasonable, unambiguous patterns. Conversion is one atomic undo step.
+Automatic Markdown parsing is enabled by default and can be toggled in Settings → Editing. In Interactive mode, common inline patterns (`*...*`, `**...**`, `~~...~~`, and backticks) convert when the completed pattern is followed by a space. At the start of an empty block, `# ` through `###### ` convert to heading levels 1–6; `- ` / `* ` / `+ `, `1. ` / `1) `, and `> ` convert to unordered lists, ordered lists, and block quotes. Conversion is one atomic undo step: immediate Undo restores the literal typed Markdown.
 
 ### Lists and blocks
 
@@ -344,14 +344,15 @@ Conventional source repository should contain source, `package.json`, lockfile, 
 
 - GitHub Actions builds and deploys generated static output to Pages on pushes/merges to `main`; workflow can be manually triggered.
 - Pull requests get build verification.
+- `.github/workflows/test.yml` runs the complete Node.js test suite on every push to `main`; it can also be manually dispatched.
 - When a GitHub Release is published, `.github/workflows/release-website-zip.yml` checks out the release tag, installs dependencies, runs `npm run build`, zips the contents of `dist/`, and attaches `pandoc-markdown-editor-<tag>-website.zip` to that Release using the GitHub CLI and the workflow token. It has `contents: write` permission. Unsafe tag characters are normalized for the filename. Re-running the workflow replaces an existing asset with the same name (`--clobber`). Draft releases only trigger when published. The workflow must exist on the default branch before the release event.
 - **Immutable Release limitation:** GitHub blocks adding/replacing assets after an immutable Release is published. This published-event workflow therefore requires immutable Releases to be disabled for the repository/organization. If immutable Releases are enabled, change the release process to build and attach the ZIP while the Release is still a draft, then publish it. The workflow emits a specific error if upload is rejected.
 - Dependabot weekly updates for npm/package dependencies and GitHub Actions; group updates where practical; do not auto-merge; build verify update PRs.
-- The user explicitly deferred an automated test suite for the initial release. Architecture may accommodate future tests. Do not silently claim tests exist.
+- The initial release did not include an automated test suite; Node.js regression tests were subsequently added and are run with `npm test` and the main-branch GitHub Actions test workflow.
 
 ## 19. Approved scope exclusions for initial release
 
-No backend, login/accounts, cloud sync/storage, direct filesystem modification, editing original files in place, GitHub writeback, automated test suite, local CSL file import, embedded custom CSL XML editor, embedded non-image attachments, or automatic code-language detection.
+No backend, login/accounts, cloud sync/storage, direct filesystem modification, editing original files in place, GitHub writeback, local CSL file import, embedded custom CSL XML editor, embedded non-image attachments, or automatic code-language detection.
 
 ## Decisions confirmed after milestone 1.1.0
 
@@ -373,6 +374,7 @@ The current source tree (see README for latest inventory) includes:
   workflows/
     deploy.yml
     verify.yml
+    test.yml
 public/
   icon.svg
   manifest.webmanifest
@@ -403,6 +405,7 @@ src/
     math.js
     metadata.js
     settings.js
+    autoformat.js
     storage.js
     utils.js
 index.html
@@ -410,6 +413,15 @@ package.json
 package-lock.json
 README.md
 LICENSE
+tests/
+  automatic-markdown.test.js
+  citation-edit.test.js
+  citation-layout.test.js
+  citation-update-flow.test.js
+  citations.test.js
+  dom-insertion.test.js
+  markdown-math-serialization.test.js
+  math-normalization.test.js
 ```
 
 Build output is written to `dist/`. Node.js 20 or later is specified in the README. `src/project-config.js` is the central place to configure project URLs after the repository is created.
@@ -449,6 +461,17 @@ Build output is written to `dist/`. Node.js 20 or later is specified in the READ
 
 **Important citation limitation:** the build environment did not have citeproc-js or Citation.js installed, its npm cache did not contain either package, and outbound npm/GitHub package downloads failed. The CSL style and locale *data* are bundled, but a citeproc runtime has not been added. Existing in-canvas citation and bibliography formatting therefore remains simplified/approximate. Do not describe version 1.2.0 as having full CSL processing. The user has already approved integrating a true offline CSL processor; this remains a priority for the next milestone. A compatible runtime and license must be vendored and integrated before style-accurate preview can be claimed.
 
+
+### Implemented in Interactive autoformat and CI milestone 1.3.7
+
+- Moved **Help** after **Settings** in the top-level menu.
+- Restored automatic Markdown conversion in the Interactive editor input path. Inline emphasis, strong emphasis, strikeout, and code patterns convert after the closing marker is followed by a space. Block prefixes convert into headings (levels 1–6), unordered/ordered lists, and block quotes.
+- Kept the literal typed Markdown as an undo checkpoint so immediate Undo restores the typed syntax. Updated the inline Markdown renderer/serializer pairing so escaped punctuation (including `*`, `_`, backticks, and `~`) is displayed literally when the checkpoint is restored.
+- Added Node regression tests for shortcut recognition, menu order, editor input wiring, and literal punctuation restoration.
+- Added `.github/workflows/test.yml`, which runs `npm test` on every push to `main` and supports manual dispatch. Kept pull-request build verification in `verify.yml`.
+- Added the new autoformat module to the offline service-worker precache and bumped app/package/cache versions to 1.3.7.
+
+**Validation for version 1.3.7:** `npm test` passes all 38 Node tests; `npm run build` succeeds; all application, test, script, and service-worker JavaScript passes `node --check`; all 122 service-worker precache entries exist in the generated build with no missing or duplicate paths. Real-browser typing and selection behavior still requires manual acceptance testing; unit tests validate the shortcut recognizers and integration wiring, not the browser's live contenteditable/Range behavior.
 
 ### Implemented in citation insertion reliability hotfix milestone 1.3.6
 

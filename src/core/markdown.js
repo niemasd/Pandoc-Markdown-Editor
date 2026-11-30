@@ -15,9 +15,13 @@ function inlineToHtml(input) {
     tokens.push(html);
     return key;
   };
-  text = text.replace(/`([^`\n]+)`/g, (_, code) => stash(`<code>${escapeHtml(code)}</code>`));
   text = text.replace(/!\[([^\]]*)\]\(([^\s)]+)(?:\s+"([^"]*)")?\)/g, (_, alt, url, title) => stash(`<img src="${escapeHtml(safeUrl(url))}" alt="${escapeHtml(alt)}" ${title ? `title="${escapeHtml(title)}"` : ''}>`));
   text = text.replace(/\[([^\]]+)\]\(([^\s)]+)(?:\s+"([^"]*)")?\)/g, (_, label, url, title) => stash(`<a href="${escapeHtml(safeUrl(url))}" target="_blank" rel="noopener noreferrer" ${title ? `title="${escapeHtml(title)}"` : ''}>${inlineToHtml(label)}</a>`));
+  // Protect escaped Markdown punctuation before running formatting patterns.
+  // This is needed for literal syntax typed in the WYSIWYG editor and for its
+  // Undo checkpoint, which serializes those characters with backslashes.
+  text = text.replace(/\\([\\`*_~])/g, (_, character) => stash(escapeHtml(character)));
+  text = text.replace(/`([^`\n]+)`/g, (_, code) => stash(`<code>${escapeHtml(code)}</code>`));
   text = text.replace(/\\\(([^\n]+?)\\\)/g, (_, math) => stash(mathNodeHtml(math, false, '\\(')));
   text = text.replace(/\$([^$\n]+)\$/g, (_, math) => stash(mathNodeHtml(math, false, '$')));
   text = text.replace(/\^\[([^\]]+)\]/g, (_, note) => stash(`<span class="pme-footnote-inline" contenteditable="false" data-note="${encodeBase64Utf8(note)}" title="Edit inline footnote">${escapeHtml(note)}</span>`));
@@ -157,7 +161,7 @@ export function markdownToHtml(markdown = '') {
 }
 
 function serializeInline(node) {
-  if (node.nodeType === Node.TEXT_NODE) return node.nodeValue.replace(/\\/g, '\\\\').replace(/([*_`])/g, '\\$1');
+  if (node.nodeType === Node.TEXT_NODE) return node.nodeValue.replace(/\\/g, '\\\\').replace(/([*_`~])/g, '\\$1');
   if (node.nodeType !== Node.ELEMENT_NODE) return '';
   const el = node;
   if (el.dataset.raw) return decodeBase64Utf8(el.dataset.raw);

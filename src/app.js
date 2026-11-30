@@ -12,6 +12,7 @@ import { insertFragmentAtRange } from './core/dom-insertion.js';
 import { extractFootnoteDefinitions, upsertFootnoteDefinition, nextFootnoteId } from './core/footnotes.js';
 import { mathNodeHtml, mathBlockToHtml, renderMathNodes, normalizeMathSource } from './core/math.js';
 import { CSL_STYLE_CATALOG } from './core/csl-catalog.js';
+import { matchBlockMarkdownAutoformat, matchInlineMarkdownAutoformat } from './core/autoformat.js';
 
 const $ = (selector, root = document) => root.querySelector(selector);
 const $$ = (selector, root = document) => [...root.querySelectorAll(selector)];
@@ -26,7 +27,7 @@ const state = {
   documents: [], activeId: null, mode: 'interactive', settings: { ...DEFAULT_SETTINGS },
   focusMode: false, autosaveTimer: null, autosaveInProgress: false, lastSavedAt: null, cslStyleCatalog: CSL_STYLE_CATALOG,
   storageAvailable: true, sidebarVisible: true, activePane: 'interactive',
-  appVersion: '1.3.6', findTerm: '', findReplace: false, pendingInsertion: null, citationDialogStyle: 'apa', citationDialogEditing: null, citationDialogOriginalSelection: [], citationDialogSourceManuallyEdited: false, citationDialogSyntaxOptionsChanged: false
+  appVersion: '1.3.7', findTerm: '', findReplace: false, pendingInsertion: null, citationDialogStyle: 'apa', citationDialogEditing: null, citationDialogOriginalSelection: [], citationDialogSourceManuallyEdited: false, citationDialogSyntaxOptionsChanged: false
 };
 
 function currentDoc() { return state.documents.find(doc => doc.id === state.activeId) || null; }
@@ -45,7 +46,7 @@ function makeShell() {
   $('#app').innerHTML = `
     <div class="application" id="application">
       <header class="topbar">
-        <div class="brand-lockup"><span class="brand-mark">P</span><span class="brand-name">Pandoc Markdown Editor</span><span class="version-tag">1.3.6</span></div>
+        <div class="brand-lockup"><span class="brand-mark">P</span><span class="brand-name">Pandoc Markdown Editor</span><span class="version-tag">1.3.7</span></div>
         <nav class="menu-bar" aria-label="Application menu">
           <button class="menu-trigger" data-menu="File">File</button>
           <button class="menu-trigger" data-menu="Edit">Edit</button>
@@ -53,8 +54,8 @@ function makeShell() {
           <button class="menu-trigger" data-menu="Insert">Insert</button>
           <button class="menu-trigger" data-menu="Format">Format</button>
           <button class="menu-trigger" data-menu="Tools">Tools</button>
-          <button class="menu-trigger" data-menu="Help">Help</button>
           <button class="menu-trigger" data-menu="Settings">Settings</button>
+          <button class="menu-trigger" data-menu="Help">Help</button>
         </nav>
         <div class="topbar-actions"><button class="icon-button" id="focus-toggle" title="Focus mode">◫</button><button class="icon-button" id="theme-toggle" title="Toggle theme">◐</button></div>
       </header>
@@ -362,7 +363,149 @@ function executeCommand(command) {
   setTimeout(readVisualEditor, 0);
 }
 
-function readVisualEditor() {
+function editableBlockForSelection(canvas, node) {
+  const blockTags = new Set(['P', 'DIV', 'LI', 'TD', 'TH', 'BLOCKQUOTE', 'PRE', 'H1', 'H2', 'H3', 'H4', 'H5', 'H6']);
+  for (let current = node?.nodeType === Node.TEXT_NODE ? node.parentElement : node;
+    current && current !== canvas; current = current.parentElement) {
+    if (blockTags.has(current.tagName)) return current;
+  }
+  return canvas;
+}
+
+function textPointAtOffset(root, offset) {
+  const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+  let remaining = Math.max(0, offset);
+  let last = null;
+  let node;
+  while ((node = walker.nextNode())) {
+    last = node;
+    if (remaining <= node.nodeValue.length) return { node, offset: remaining };
+    remaining -= node.nodeValue.length;
+  }
+  return last ? { node: last, offset: last.nodeValue.length } : { node: root, offset: 0 };
+}
+
+function setCaretAtTextOffset(root, offset) {
+  const point = textPointAtOffset(root, offset);
+  const range = document.createRange();
+  range.setStart(point.node, point.offset);
+  range.collapse(true);
+  const selection = window.getSelection();
+  selection.removeAllRanges();
+  selection.addRange(range);
+}
+
+function setCaretAtStart(element) {
+  const range = document.createRange();
+  range.selectNodeContents(element);
+  range.collapse(true);
+  const selection = window.getSelection();
+  selection.removeAllRanges();
+  selection.addRange(range);
+}
+
+function blockTextAroundCaret(block, selection) {
+  const range = document.createRange();
+  range.selectNodeContents(block);
+  range.setEnd(selection.anchorNode, selection.anchorOffset);
+  const before = range.toString();
+  const fullText = block.textContent || '';
+  return { before, after: fullText.slice(before.length) };
+}
+
+function replaceCurrentBlock(canvas, oldBlock, newBlock) {
+  if (oldBlock === canvas) canvas.replaceChildren(newBlock);
+  else oldBlock.replaceWith(newBlock);
+}
+
+function applyBlockMarkdownAutoformat(canvas, block, format) {
+  let caretHost;
+  if (format.kind === 'heading') {
+    const heading = document.createElement(`h${format.level}`);
+    heading.append(document.createElement('br'));
+    replaceCurrentBlock(canvas, block, heading);
+    caretHost = heading;
+  } else if (format.kind === 'unordered-list' || format.kind === 'ordered-list') {
+    const list = document.createElement(format.kind === 'ordered-list' ? 'ol' : 'ul');
+    const item = document.createElement('li');
+    item.append(document.createElement('br'));
+    list.append(item);
+    replaceCurrentBlock(canvas, block, list);
+    caretHost = item;
+  } else {
+    const quote = document.createElement('blockquote');
+    const paragraph = document.createElement('p');
+    paragraph.append(document.createElement('br'));
+    quote.append(paragraph);
+    replaceCurrentBlock(canvas, block, quote);
+    caretHost = paragraph;
+  }
+  setCaretAtStart(caretHost);
+}
+
+function applyInlineMarkdownAutoformat(block, format) {
+  const start = textPointAtOffset(block, format.start);
+  const end = textPointAtOffset(block, format.end);
+  const range = document.createRange();
+  range.setStart(start.node, start.offset);
+  range.setEnd(end.node, end.offset);
+  range.deleteContents();
+  const wrapper = document.createElement(format.tagName);
+  wrapper.textContent = format.content;
+  range.insertNode(wrapper);
+  setCaretAtTextOffset(block, format.caretOffset);
+}
+
+function serializeVisualContent(doc) {
+  const body = htmlToMarkdown($('#document-canvas'));
+  const { yaml } = splitFrontmatter(doc.content);
+  const library = new Map([...parseCslYaml(yaml), ...(doc.citationLibrary || [])].map(ref => [ref.id, ref]));
+  const nextYaml = embedCitedReferences(yaml, body, library);
+  return combineFrontmatter(nextYaml, body);
+}
+
+function handleVisualEditorInput() {
+  const doc = currentDoc();
+  const canvas = $('#document-canvas');
+  if (!doc || state.mode === 'source') return;
+
+  if (state.settings.automaticMarkdown) {
+    const selection = window.getSelection();
+    if (selection?.rangeCount && selection.isCollapsed && canvas.contains(selection.anchorNode)) {
+      const block = editableBlockForSelection(canvas, selection.anchorNode);
+      const { before, after } = blockTextAroundCaret(block, selection);
+      const blockFormat = (block === canvas || ['P', 'DIV'].includes(block.tagName))
+        ? matchBlockMarkdownAutoformat(before, after)
+        : null;
+      if (blockFormat) {
+        // Preserve the typed trailing space in a final empty block. The general
+        // serializer trims document-edge whitespace, but the literal prefix
+        // must remain a distinct history state for immediate Undo.
+        const literal = serializeVisualContent(doc);
+        const { yaml, body } = splitFrontmatter(literal);
+        const prefix = before.trim();
+        const checkpoint = body.endsWith(prefix) ? combineFrontmatter(yaml, `${body} `) : literal;
+        updateDocumentContent(doc, checkpoint, { coalesce: true });
+        applyBlockMarkdownAutoformat(canvas, block, blockFormat);
+        readVisualEditor({ coalesce: false });
+        return;
+      }
+
+      const inlineFormat = after ? null : matchInlineMarkdownAutoformat(before);
+      if (inlineFormat && ['P', 'DIV', 'LI', 'TD', 'TH', 'BLOCKQUOTE', 'H1', 'H2', 'H3', 'H4', 'H5', 'H6'].includes(block.tagName)) {
+        // Keep the pre-conversion source as an undo checkpoint, just as a
+        // conventional editor treats shortcut conversion as a separate action.
+        updateDocumentContent(doc, serializeVisualContent(doc), { coalesce: true });
+        applyInlineMarkdownAutoformat(block, inlineFormat);
+        readVisualEditor({ coalesce: false });
+        return;
+      }
+    }
+  }
+  readVisualEditor();
+}
+
+function readVisualEditor({ coalesce = true } = {}) {
   const doc = currentDoc();
   if (!doc || state.mode === 'source') return;
   const body = htmlToMarkdown($('#document-canvas'));
@@ -370,7 +513,7 @@ function readVisualEditor() {
   const library = new Map([...parseCslYaml(yaml), ...(doc.citationLibrary || [])].map(ref => [ref.id, ref]));
   const nextYaml = embedCitedReferences(yaml, body, library);
   const content = combineFrontmatter(nextYaml, body);
-  if (content !== doc.content) updateDocumentContent(doc, content, { coalesce: true });
+  if (content !== doc.content) updateDocumentContent(doc, content, { coalesce });
   if (state.mode === 'split') $('#source-editor').value = content;
   updateSourceGutter();
 }
@@ -1047,7 +1190,7 @@ function showAbout() {
   const repo = PROJECT_LINKS.repositoryUrl ? `<a href="${escapeHtml(PROJECT_LINKS.repositoryUrl)}" target="_blank" rel="noopener noreferrer">Project repository</a>` : '<span class="muted-copy">Repository link will be configured after repository creation.</span>';
   const docs = `<a href="${escapeHtml(PROJECT_LINKS.documentationUrl)}" target="_blank" rel="noopener noreferrer">README / documentation</a>`;
   const license = `<a href="${escapeHtml(PROJECT_LINKS.licenseUrl)}" target="_blank" rel="noopener noreferrer">GNU GPL v3.0 license</a>`;
-  openDialog('About Pandoc Markdown Editor', `<div class="about-mark"><span class="brand-mark large">P</span><div><strong>Pandoc Markdown Editor v1.3.6</strong><p>Browser-based editor for Pandoc Markdown.</p></div></div><dl class="about-details"><dt>Format</dt><dd>Pandoc Markdown</dd><dt>Version</dt><dd>1.3.6</dd><dt>Project</dt><dd>${repo}</dd><dt>Documentation</dt><dd>${docs}</dd><dt>License</dt><dd>${license}</dd><dt>Storage</dt><dd>Local browser storage</dd></dl>`, [{ label: 'Close', value: 'close', primary: true }]);
+  openDialog('About Pandoc Markdown Editor', `<div class="about-mark"><span class="brand-mark large">P</span><div><strong>Pandoc Markdown Editor v1.3.7</strong><p>Browser-based editor for Pandoc Markdown.</p></div></div><dl class="about-details"><dt>Format</dt><dd>Pandoc Markdown</dd><dt>Version</dt><dd>1.3.7</dd><dt>Project</dt><dd>${repo}</dd><dt>Documentation</dt><dd>${docs}</dd><dt>License</dt><dd>${license}</dd><dt>Storage</dt><dd>Local browser storage</dd></dl>`, [{ label: 'Close', value: 'close', primary: true }]);
 }
 
 function showShortcuts() {
@@ -1236,7 +1379,7 @@ function bindEvents() {
   });
   $('#document-canvas').addEventListener('focus', () => { state.activePane = 'visual'; });
   $('#source-editor').addEventListener('focus', () => { state.activePane = 'source'; });
-  $('#document-canvas').addEventListener('input', readVisualEditor);
+  $('#document-canvas').addEventListener('input', handleVisualEditorInput);
   $('#source-editor').addEventListener('input', readSourceEditor);
   $('#source-editor').addEventListener('scroll', () => { $('#source-gutter').scrollTop = $('#source-editor').scrollTop; });
   $('#document-canvas').addEventListener('scroll', () => {});

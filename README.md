@@ -2,7 +2,7 @@
 
 A browser-based editor for Pandoc Markdown. The project is designed for static hosting on GitHub Pages, with local browser recovery and no application server.
 
-**Current application version:** 1.3.6  
+**Current application version:** 1.3.7  
 **License:** GNU GPL v3.0 (`GPL-3.0`)
 
 ## Run locally
@@ -21,24 +21,26 @@ npm run build
 npm run preview
 ```
 
-The production-ready static files are written to `dist/`.
+The production-ready static files are written to `dist/`. Run `npm test` to execute the Node.js regression suite.
 
 ## GitHub Pages deployment
 
 1. Create a GitHub repository and push this project to its `main` branch.
 2. In repository **Settings → Pages**, select **GitHub Actions** as the build and deployment source.
 3. The workflow in `.github/workflows/deploy.yml` builds and deploys the app on pushes to `main`. It can also be run manually.
-4. The application uses relative asset paths and can be hosted at a repository subpath.
-
-Pull requests receive a build verification workflow. Dependabot checks npm metadata and GitHub Actions weekly. There are no third-party dependencies to auto-merge.
+4. `.github/workflows/test.yml` runs `npm test` on every push to `main` and can be run manually.
+5. Pull requests receive a build verification workflow.
+6. The application uses relative asset paths and can be hosted at a repository subpath. Dependabot checks npm metadata and GitHub Actions weekly. There are no third-party dependencies to auto-merge.
 
 ## Current implementation status
+
+Version 1.3.7 restores Google Docs-style automatic Markdown conversion in the Interactive editor. Typing a completed inline pattern followed by a space converts it to rich text (including emphasis, strong emphasis, strikeout, and inline code); typing a block prefix and its following space converts `#` through `######` to heading levels 1–6, as well as unordered/ordered list and blockquote prefixes. The conversion has a literal-Markdown undo checkpoint, and escaped punctuation is rendered literally when that checkpoint is restored. The top-level menu places Help last. A dedicated GitHub Actions workflow runs the Node test suite on every push to `main`.
 
 Version 1.3.6 fixes the underlying visual-editor citation insertion path. The previous implementation relied on the deprecated `document.execCommand("insertHTML")`, which could silently fail after the citation dialog took focus while still writing the selected CSL style to frontmatter. Citation tokens are now inserted synchronously with the DOM Range API at the saved insertion point, with a fallback to the end of the editor if that point becomes detached. Before saving citation style or reference metadata, the editor verifies that every selected citation key is present in the serialized document; failed insertion now leaves metadata untouched and displays a warning. Run `npm test` and `npm run build` to validate and produce the static deployment directory. Browser testing remains deferred.
 
 Version 1.3.5 fixes a regression that prevented Insert Citation and Update Citation from applying document changes. The Citation workspace is no longer wrapped in a native `method=dialog` form. Its explicit button click handler commits the citation before closing the modal. New citations are also covered by a regression test that verifies selected reference keys are converted to Pandoc syntax during insertion. Run `npm test` and `npm run build` to validate and produce the static deployment directory. Browser testing remains deferred.
 
-Implemented in version 1.1.0 and updated through version 1.3.6:
+Implemented in version 1.1.0 and updated through version 1.3.7:
 
 - Static app shell and responsive desktop/tablet layout.
 - Interactive, Source, and Side-by-Side editing modes.
@@ -53,8 +55,8 @@ Implemented in version 1.1.0 and updated through version 1.3.6:
 - **Math:** insert and edit inline and display LaTeX using `$…$`, `\(…\)`, `$$…$$`, and `\[…\]`. The Insert Math dialog normalizes already-delimited input, emits single-dollar inline math or multiline display delimiters, and avoids double wrapping. MathJax 3.2.1 is bundled locally with its CommonHTML fonts and the Physics extension; TeX is rendered in the browser without a CDN request, while the exact LaTeX source is retained for Markdown serialization.
 - **Image conversion:** select external Markdown image URLs and batch-fetch them into Base64 data URLs. Duplicate URLs are fetched once. CORS-blocked, non-image, oversized, and failed responses remain unchanged and are reported.
 - **CSL data catalogue:** 15 curated CSL styles and 56 locale files are bundled locally. The citation workspace offers the styles by their official titles and category. The style and locale assets are cached by the service worker for offline access.
-- PWA manifest and offline application-shell caching, including citation, footnote, math, CSL, and MathJax assets. Version 1.3.6 retains network-first refresh for navigations and app resources with offline cache fallback, avoiding stale cached HTML/JS combinations during ordinary refreshes. The citation-workspace notification is mounted in the open modal top layer so it remains visible during BibTeX import.
-- GitHub Actions Pages deployment, PR build verification, and Dependabot configuration.
+- PWA manifest and offline application-shell caching, including citation, footnote, math, CSL, and MathJax assets. Version 1.3.7 retains network-first refresh for navigations and app resources with offline cache fallback, avoiding stale cached HTML/JS combinations during ordinary refreshes. The citation-workspace notification is mounted in the open modal top layer so it remains visible during BibTeX import.
+- GitHub Actions Pages deployment, PR build verification, main-branch test execution, and Dependabot configuration.
 
 ## Known limitations and not yet implemented to the full specification
 
@@ -81,6 +83,9 @@ Key directories:
 .github/
   dependabot.yml
   workflows/
+    deploy.yml
+    verify.yml
+    test.yml
 public/
   icon.svg
   manifest.webmanifest
@@ -101,6 +106,7 @@ src/
   styles.css
   project-config.js
   core/
+    autoformat.js
     csl-catalog.js
     backup.js
     citations.js
@@ -114,6 +120,15 @@ src/
     settings.js
     storage.js
     utils.js
+tests/
+  automatic-markdown.test.js
+  citation-edit.test.js
+  citation-layout.test.js
+  citation-update-flow.test.js
+  citations.test.js
+  dom-insertion.test.js
+  markdown-math-serialization.test.js
+  math-normalization.test.js
 ```
 
 ## Privacy and storage
