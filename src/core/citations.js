@@ -319,6 +319,14 @@ export function formatReferenceSummary(ref) {
   return [author, `(${year})`, ref.title].filter(Boolean).join(' ');
 }
 
+export function filterCitationReferences(references, query = '') {
+  const term = String(query || '').trim().toLocaleLowerCase();
+  const items = Array.from(references || []);
+  if (!term) return items;
+  return items.filter(ref => [ref.id, ref.title, formatReferenceSummary(ref)]
+    .filter(Boolean).join(' ').toLocaleLowerCase().includes(term));
+}
+
 export function makeCitationHtml(source) {
   return `<span class="pme-citation" contenteditable="false" data-citation="${encodeBase64Utf8(source)}" title="Edit citation">${source.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')}</span>`;
 }

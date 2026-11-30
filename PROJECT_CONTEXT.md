@@ -2,7 +2,7 @@
 
 > **Purpose:** This document carries the product decisions and implementation context into a future ChatGPT conversation. Read it before proposing changes or editing the code.
 >
-> **Application version:** 1.3.1 (inline math serialization hotfix; service-worker refresh fix; CSL processor still outstanding; not feature-complete)
+> **Application version:** 1.3.2 (citation workspace import-feedback and keyboard-search hotfix; inline math serialization and service-worker refresh fixes; CSL processor still outstanding; not feature-complete)
 > **Specification status:** The product specification was reviewed and approved by the user before implementation.
 > **Hosting target:** GitHub Pages, static site, no backend.
 > **License:** GNU General Public License v3.0 (`GPL-3.0`).
@@ -219,6 +219,9 @@ Preserve raw HTML and LaTeX. Show an identifiable visual preview/placeholder in 
 - Embed bibliography entries in standard Pandoc `references` metadata as CSL YAML. Do not use BibTeX as the document serialization format.
 - Each document has a temporary browser-side citation workspace.
 - Import `.bib` files into the workspace.
+- Search imported references by author, title, or citation key. Search should filter live; Enter should execute the search without submitting/closing the modal.
+- Select one or more results, build Pandoc citation syntax from the selection, then insert that syntax at the editor insertion point.
+- Notifications generated while the citation workspace is open must render above the modal, not behind it.
 - Deduplicate exact identical entries; do not merge similar-but-not-identical records without user confirmation.
 - Only references actually cited are serialized into the Markdown document's embedded `references`.
 - Unused imported references remain in the temporary workspace and are lost when the document session is explicitly closed. Reopening the Markdown restores embedded references; unused library entries must be re-imported.
@@ -446,6 +449,18 @@ Build output is written to `dist/`. Node.js 20 or later is specified in the READ
 
 **Important citation limitation:** the build environment did not have citeproc-js or Citation.js installed, its npm cache did not contain either package, and outbound npm/GitHub package downloads failed. The CSL style and locale *data* are bundled, but a citeproc runtime has not been added. Existing in-canvas citation and bibliography formatting therefore remains simplified/approximate. Do not describe version 1.2.0 as having full CSL processing. The user has already approved integrating a true offline CSL processor; this remains a priority for the next milestone. A compatible runtime and license must be vendored and integrated before style-accurate preview can be claimed.
 
+
+### Implemented in citation-workspace hotfix milestone 1.3.2
+
+- Fixed imported-reference notifications appearing behind the native Citation workspace modal. `showToast` now mounts notifications inside the active dialog's top layer and moves them back to the document body when the dialog closes.
+- Added a visible Search action and live result count to the citation reference list. Filtering supports citation keys, titles, and formatted author/year summaries.
+- Fixed Enter in the Search references field. Because the workspace uses a native `<form method="dialog">`, Enter previously triggered implicit form submission and closed the workspace. Enter now prevents that default, reapplies the filter, and focuses the first matching result. Non-textarea form inputs no longer accidentally submit the dialog; the Insert/Update button remains the only allowed submitter.
+- Made close and cancel controls explicit buttons so they cannot become implicit form submitters.
+- Added step-by-step workspace guidance: select reference checkbox(es), choose **Use selected references**, review/edit the generated Pandoc citation syntax, then choose **Insert Citation**.
+- Added automated tests for BibTeX-derived reference searching by key/title/author, empty-query behavior, and citation syntax generation.
+- Updated the application/package/service-worker cache version to 1.3.2; the cache name is bumped to replace the previous shell.
+
+**Validation:** run `npm test` and `npm run build`; browser-based testing is intentionally deferred as requested. This is a workflow/usability correction only; a full CSL/citeproc engine remains outstanding and is not claimed in this release.
 
 ### Implemented in hotfix milestone 1.3.1
 

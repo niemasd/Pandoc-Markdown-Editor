@@ -6,7 +6,7 @@ import { buildBackup, validateBackup } from './core/backup.js';
 import { DEFAULT_SETTINGS, mergeSettings, validateSettingsImport } from './core/settings.js';
 import { uid, downloadBlob, safeFilename, escapeHtml, encodeBase64Utf8, decodeBase64Utf8 } from './core/utils.js';
 import { PROJECT_LINKS } from './project-config.js';
-import { parseBibTeX, parseCslYaml, serializeCslYaml, extractCslYamlBlocks, replaceYamlTopLevelBlock, citationKeys, citedReferenceIds, citationPreview, formatReferenceSummary, buildPandocCitation } from './core/citations.js';
+import { parseBibTeX, parseCslYaml, serializeCslYaml, extractCslYamlBlocks, replaceYamlTopLevelBlock, citationKeys, citedReferenceIds, citationPreview, formatReferenceSummary, filterCitationReferences, buildPandocCitation } from './core/citations.js';
 import { extractFootnoteDefinitions, upsertFootnoteDefinition, nextFootnoteId } from './core/footnotes.js';
 import { mathNodeHtml, mathBlockToHtml, renderMathNodes, normalizeMathSource } from './core/math.js';
 import { CSL_STYLE_CATALOG } from './core/csl-catalog.js';
@@ -24,7 +24,7 @@ const state = {
   documents: [], activeId: null, mode: 'interactive', settings: { ...DEFAULT_SETTINGS },
   focusMode: false, autosaveTimer: null, autosaveInProgress: false, lastSavedAt: null, cslStyleCatalog: CSL_STYLE_CATALOG,
   storageAvailable: true, sidebarVisible: true, activePane: 'interactive',
-  appVersion: '1.3.1', findTerm: '', findReplace: false, pendingInsertion: null, citationDialogStyle: 'apa', citationDialogEditing: null
+  appVersion: '1.3.2', findTerm: '', findReplace: false, pendingInsertion: null, citationDialogStyle: 'apa', citationDialogEditing: null
 };
 
 function currentDoc() { return state.documents.find(doc => doc.id === state.activeId) || null; }
@@ -43,7 +43,7 @@ function makeShell() {
   $('#app').innerHTML = `
     <div class="application" id="application">
       <header class="topbar">
-        <div class="brand-lockup"><span class="brand-mark">P</span><span class="brand-name">Pandoc Markdown Editor</span><span class="version-tag">1.3.1</span></div>
+        <div class="brand-lockup"><span class="brand-mark">P</span><span class="brand-name">Pandoc Markdown Editor</span><span class="version-tag">1.3.2</span></div>
         <nav class="menu-bar" aria-label="Application menu">
           <button class="menu-trigger" data-menu="File">File</button>
           <button class="menu-trigger" data-menu="Edit">Edit</button>
@@ -448,10 +448,21 @@ function askText(title, label, placeholder = '') {
 
 function showToast(message, type = 'normal') {
   let toast = $('#toast');
-  if (!toast) { toast = document.createElement('div'); toast.id = 'toast'; toast.className = 'toast'; document.body.append(toast); }
+  if (!toast) { toast = document.createElement('div'); toast.id = 'toast'; toast.className = 'toast'; }
+  // A native modal dialog is rendered in the browser's top layer, above every
+  // ordinary body child regardless of z-index. Mount notifications inside the
+  // active dialog so file-import feedback remains visible above the workspace.
+  const host = dialog?.open ? dialog : document.body;
+  if (toast.parentElement !== host) host.append(toast);
   toast.className = `toast ${type}`; toast.textContent = message; toast.classList.add('visible');
   clearTimeout(toast.hideTimer); toast.hideTimer = setTimeout(() => toast.classList.remove('visible'), 3000);
 }
+
+// Keep a notification visible if the modal closes before its display timeout.
+dialog?.addEventListener('close', () => {
+  const toast = $('#toast', dialog);
+  if (toast) document.body.append(toast);
+});
 
 function captureInsertionTarget() {
   const source = $('#source-editor');
@@ -549,18 +560,30 @@ function appendCitationBibliography(canvas, doc) {
 
 function renderCitationReferenceList() {
   const list = $('#citation-reference-list');
-  if (!list) return;
+  if (!list) return 0;
   const doc = currentDoc();
   const refs = doc ? [...citationLibraryFor(doc).values()] : [];
-  const query = ($('#citation-search')?.value || '').toLowerCase().trim();
-  const visible = refs.filter(ref => [ref.id, ref.title, formatReferenceSummary(ref)].join(' ').toLowerCase().includes(query));
+  const query = $('#citation-search')?.value || '';
+  const visible = filterCitationReferences(refs, query);
   list.innerHTML = visible.length ? visible.map(ref => `<label class="citation-reference-option"><input type="checkbox" value="${escapeHtml(ref.id)}"><span><strong>${escapeHtml(ref.title || ref.id)}</strong><small>${escapeHtml(formatReferenceSummary(ref))}</small></span></label>`).join('') : '<p class="muted-copy">No matching references. Import a BibTeX file to add sources.</p>';
+  const status = $('#citation-search-status');
+  if (status) status.textContent = query.trim() ? `Showing ${visible.length} of ${refs.length} reference(s)` : `${refs.length} reference(s) available`;
   for (const input of list.querySelectorAll('input[type="checkbox"]')) {
     input.checked = state.citationDialogSelected?.has(input.value) || false;
     input.addEventListener('change', () => {
       if (!state.citationDialogSelected) state.citationDialogSelected = new Set();
       if (input.checked) state.citationDialogSelected.add(input.value); else state.citationDialogSelected.delete(input.value);
     });
+  }
+  return visible.length;
+}
+
+function runCitationSearch({ focusFirst = false } = {}) {
+  renderCitationReferenceList();
+  if (focusFirst) {
+    const firstResult = $('#citation-reference-list input[type="checkbox"]');
+    if (firstResult) firstResult.focus();
+    else $('#citation-search')?.focus();
   }
 }
 
@@ -588,18 +611,39 @@ function openCitationManager(existingNode = null) {
   const styleOptions = state.cslStyleCatalog.map(style => [style.key, style.title, style.group]);
   const yaml = splitFrontmatter(doc.content).yaml;
   const cslUrl = yaml.match(/^csl:\s*(.+)$/m)?.[1]?.trim().replace(/^['"]|['"]$/g, '') || '';
-  dialog.innerHTML = `<form method="dialog" class="citation-dialog-form"><div class="dialog-head"><h2>${existingNode ? 'Edit citation' : 'Citation workspace'}</h2><button class="dialog-close" value="cancel" aria-label="Close">×</button></div><div class="dialog-content citation-dialog-content">
+  dialog.innerHTML = `<form method="dialog" class="citation-dialog-form"><div class="dialog-head"><h2>${existingNode ? 'Edit citation' : 'Citation workspace'}</h2><button type="button" class="dialog-close" id="citation-close" aria-label="Close">×</button></div><div class="dialog-content citation-dialog-content">
     <div class="citation-workspace-toolbar"><p>References stay in this document's temporary local library. Only cited entries are embedded in the Markdown <code>references</code> metadata.</p><button type="button" class="secondary-button" id="citation-import">Import BibTeX</button></div>
-    <label class="dialog-label">Search references<input id="citation-search" placeholder="Search by author, title, or citation key"></label>
+    <div class="citation-search-row"><label class="dialog-label" for="citation-search">Search references<input id="citation-search" type="search" placeholder="Search by author, title, or citation key" autocomplete="off"></label><button type="button" class="secondary-button" id="citation-search-run">Search</button></div>
+    <p id="citation-search-status" class="muted-copy citation-search-status" aria-live="polite"></p>
     <div id="citation-reference-list" class="citation-reference-list"></div>
-    <details class="citation-options" open><summary>Citation details</summary><div class="citation-fields"><label class="dialog-label">Prefix<input id="citation-prefix" placeholder="e.g. see"></label><label class="dialog-label">Locator<input id="citation-locator" placeholder="e.g. pp. 12–15"></label><label class="dialog-label">Suffix<input id="citation-suffix" placeholder="e.g. and emphasis added"></label><label class="check-option"><input type="checkbox" id="citation-suppress-author"> Suppress author (-@key)</label><label class="check-option"><input type="checkbox" id="citation-author-in-text"> Author-in-text form</label></div><button type="button" class="secondary-button" id="citation-build">Build Pandoc citation syntax from selected references</button></details>
+    <p class="muted-copy citation-selection-help">Select one or more references, then choose <strong>Use selected references</strong> to create the Pandoc citation syntax. Finally select <strong>Insert Citation</strong>.</p>
+    <details class="citation-options" open><summary>Citation details</summary><div class="citation-fields"><label class="dialog-label">Prefix<input id="citation-prefix" placeholder="e.g. see"></label><label class="dialog-label">Locator<input id="citation-locator" placeholder="e.g. pp. 12–15"></label><label class="dialog-label">Suffix<input id="citation-suffix" placeholder="e.g. and emphasis added"></label><label class="check-option"><input type="checkbox" id="citation-suppress-author"> Suppress author (-@key)</label><label class="check-option"><input type="checkbox" id="citation-author-in-text"> Author-in-text form</label></div><button type="button" class="secondary-button" id="citation-build">Use selected references</button></details>
     <label class="dialog-label">Pandoc citation syntax<textarea id="citation-source" class="citation-source-input" rows="2" spellcheck="false" placeholder="[@doe2024; @smith2022]">${escapeHtml(existingSource)}</textarea></label>
     <div class="citation-style-fields"><label class="dialog-label">Built-in CSL style<select id="citation-style">${styleOptions.map(([value,label,group]) => `<option value="${value}" ${value === state.citationDialogStyle ? 'selected' : ''}>${escapeHtml(label)} · ${escapeHtml(group)}</option>`).join('')}</select></label><label class="dialog-label">External CSL URL (optional)<input id="citation-csl-url" placeholder="https://example.com/style.csl" value="${escapeHtml(cslUrl)}"></label></div>
     <p class="muted-copy">The built-in CSL catalogue is bundled locally, but a citeproc engine is not yet bundled. The selected style is saved as editor metadata and currently drives only an approximate preview; it does not automatically set Pandoc's <code>csl:</code> field. Supply a resolvable CSL file path or URL in that field when converting with Pandoc.</p>
-  </div><div class="dialog-actions"><button class="secondary-button" value="cancel">Cancel</button><button class="primary-button" value="save">${existingNode ? 'Update Citation' : 'Insert Citation'}</button></div></form>`;
+  </div><div class="dialog-actions"><button type="button" class="secondary-button" id="citation-cancel">Cancel</button><button type="submit" class="primary-button" id="citation-submit" value="save">${existingNode ? 'Update Citation' : 'Insert Citation'}</button></div></form>`;
   renderCitationReferenceList();
   dialog.showModal();
-  $('#citation-search').addEventListener('input', renderCitationReferenceList);
+  const form = $('.citation-dialog-form', dialog);
+  const searchInput = $('#citation-search');
+  const performSearch = () => runCitationSearch({ focusFirst: false });
+  searchInput.addEventListener('input', performSearch);
+  searchInput.addEventListener('keydown', event => {
+    if (event.key !== 'Enter') return;
+    // The dialog uses form method="dialog". Without this guard Enter submits
+    // the form and closes the entire citation workspace instead of searching.
+    event.preventDefault();
+    runCitationSearch({ focusFirst: true });
+  });
+  form.addEventListener('keydown', event => {
+    if (event.key === 'Enter' && event.target !== searchInput && event.target.tagName !== 'TEXTAREA') event.preventDefault();
+  });
+  form.addEventListener('submit', event => {
+    if (event.submitter?.id !== 'citation-submit') event.preventDefault();
+  });
+  $('#citation-search-run').addEventListener('click', performSearch);
+  $('#citation-close').addEventListener('click', () => dialog.close('cancel'));
+  $('#citation-cancel').addEventListener('click', () => dialog.close('cancel'));
   $('#citation-import').addEventListener('click', () => citationInput.click());
   $('#citation-build').addEventListener('click', buildCitationSourceFromDialog);
   $('#citation-style').addEventListener('change', event => { state.citationDialogStyle = event.target.value; });
@@ -919,7 +963,7 @@ function showAbout() {
   const repo = PROJECT_LINKS.repositoryUrl ? `<a href="${escapeHtml(PROJECT_LINKS.repositoryUrl)}" target="_blank" rel="noopener noreferrer">Project repository</a>` : '<span class="muted-copy">Repository link will be configured after repository creation.</span>';
   const docs = `<a href="${escapeHtml(PROJECT_LINKS.documentationUrl)}" target="_blank" rel="noopener noreferrer">README / documentation</a>`;
   const license = `<a href="${escapeHtml(PROJECT_LINKS.licenseUrl)}" target="_blank" rel="noopener noreferrer">GNU GPL v3.0 license</a>`;
-  openDialog('About Pandoc Markdown Editor', `<div class="about-mark"><span class="brand-mark large">P</span><div><strong>Pandoc Markdown Editor v1.3.1</strong><p>Browser-based editor for Pandoc Markdown.</p></div></div><dl class="about-details"><dt>Format</dt><dd>Pandoc Markdown</dd><dt>Version</dt><dd>1.3.1</dd><dt>Project</dt><dd>${repo}</dd><dt>Documentation</dt><dd>${docs}</dd><dt>License</dt><dd>${license}</dd><dt>Storage</dt><dd>Local browser storage</dd></dl>`, [{ label: 'Close', value: 'close', primary: true }]);
+  openDialog('About Pandoc Markdown Editor', `<div class="about-mark"><span class="brand-mark large">P</span><div><strong>Pandoc Markdown Editor v1.3.2</strong><p>Browser-based editor for Pandoc Markdown.</p></div></div><dl class="about-details"><dt>Format</dt><dd>Pandoc Markdown</dd><dt>Version</dt><dd>1.3.2</dd><dt>Project</dt><dd>${repo}</dd><dt>Documentation</dt><dd>${docs}</dd><dt>License</dt><dd>${license}</dd><dt>Storage</dt><dd>Local browser storage</dd></dl>`, [{ label: 'Close', value: 'close', primary: true }]);
 }
 
 function showShortcuts() {
