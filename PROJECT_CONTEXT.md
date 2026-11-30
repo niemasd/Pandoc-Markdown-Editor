@@ -2,7 +2,7 @@
 
 > **Purpose:** This document carries the product decisions and implementation context into a future ChatGPT conversation. Read it before proposing changes or editing the code.
 >
-> **Application version:** 1.3.2 (citation workspace import-feedback and keyboard-search hotfix; inline math serialization and service-worker refresh fixes; CSL processor still outstanding; not feature-complete)
+> **Application version:** 1.3.3 (citation reference-results visibility hotfix; inline math serialization and service-worker refresh fixes; CSL processor still outstanding; not feature-complete)
 > **Specification status:** The product specification was reviewed and approved by the user before implementation.
 > **Hosting target:** GitHub Pages, static site, no backend.
 > **License:** GNU General Public License v3.0 (`GPL-3.0`).
@@ -449,6 +449,16 @@ Build output is written to `dist/`. Node.js 20 or later is specified in the READ
 
 **Important citation limitation:** the build environment did not have citeproc-js or Citation.js installed, its npm cache did not contain either package, and outbound npm/GitHub package downloads failed. The CSL style and locale *data* are bundled, but a citeproc runtime has not been added. Existing in-canvas citation and bibliography formatting therefore remains simplified/approximate. Do not describe version 1.2.0 as having full CSL processing. The user has already approved integrating a true offline CSL processor; this remains a priority for the next milestone. A compatible runtime and license must be vendored and integrated before style-accurate preview can be claimed.
 
+
+### Implemented in citation-results layout hotfix milestone 1.3.3
+
+- Fixed a layout bug in the Citation workspace where the search count updated (for example, “Showing 2 of 92 reference(s)”) while the matching reference rows were not visible. The count/status and result viewport are now grouped in a dedicated `.citation-results` flex item.
+- The results group and list explicitly use `flex: 0 0 auto`; the list has a visible minimum height, a bounded maximum height, and its own overflow scrolling. This prevents the list from collapsing under the height-constrained, vertically flexed dialog content while preserving scrolling for large imported libraries. Individual result rows also explicitly retain their layout and text color.
+- Added a clear empty-results message and accessible labels for the results region.
+- Added a static layout regression test to guard the non-shrinking results container, minimum list height, and visible flex result rows.
+- Updated the application/package/service-worker cache version to 1.3.3.
+
+**Validation:** `npm test`, JavaScript syntax checks, service-worker precache integrity checks, and `npm run build` are run for this release. Browser-based testing remains intentionally deferred at the user's request.
 
 ### Implemented in citation-workspace hotfix milestone 1.3.2
 

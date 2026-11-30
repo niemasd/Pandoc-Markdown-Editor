@@ -216,15 +216,17 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-
 .citation-search-row { display: flex; align-items: end; gap: 8px; }
 .citation-search-row .dialog-label { flex: 1 1 auto; min-width: 0; }
 .citation-search-row > button { flex: 0 0 auto; min-height: 32px; margin-bottom: 1px; }
-.citation-search-status { margin: -7px 0 -7px !important; }
+.citation-results { display: flex; flex: 0 0 auto; flex-direction: column; gap: 7px; min-width: 0; width: 100%; }
+.citation-search-status { flex: 0 0 auto; margin: 0 !important; }
 .citation-selection-help { margin: -3px 0 0 !important; }
-.citation-reference-list { max-height: 220px; overflow: auto; border: 1px solid var(--line); border-radius: 6px; background: var(--panel-muted); }
-.citation-reference-option { display: flex; align-items: flex-start; gap: 9px; padding: 9px 10px; border-bottom: 1px solid var(--line); cursor: pointer; }
+.citation-reference-list { display: block; flex: 0 0 auto; width: 100%; min-height: 88px; max-height: 220px; overflow: auto; border: 1px solid var(--line); border-radius: 6px; background: var(--panel-muted); }
+.citation-reference-option { display: flex; flex: 0 0 auto; align-items: flex-start; gap: 9px; width: 100%; padding: 9px 10px; border-bottom: 1px solid var(--line); color: var(--text); cursor: pointer; }
 .citation-reference-option:last-child { border-bottom: 0; }
-.citation-reference-option input { margin-top: 3px; }
+.citation-reference-option input { flex: 0 0 auto; margin-top: 3px; accent-color: var(--accent); }
 .citation-reference-option span { min-width: 0; display: flex; flex-direction: column; gap: 3px; }
 .citation-reference-option strong { font-size: 11px; }
 .citation-reference-option small { color: var(--muted); font-size: 10px; line-height: 1.4; }
+.citation-empty-results { margin: 0 !important; padding: 12px; }
 .citation-options { padding: 10px; border: 1px solid var(--line); border-radius: 6px; }
 .citation-options summary { cursor: pointer; font-weight: 650; }
 .citation-fields { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 9px; margin: 11px 0; }

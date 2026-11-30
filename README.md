@@ -2,7 +2,7 @@
 
 A browser-based editor for Pandoc Markdown. The project is designed for static hosting on GitHub Pages, with local browser recovery and no application server.
 
-**Current application version:** 1.3.2  
+**Current application version:** 1.3.3  
 **License:** GNU GPL v3.0 (`GPL-3.0`)
 
 ## Run locally
@@ -34,9 +34,9 @@ Pull requests receive a build verification workflow. Dependabot checks npm metad
 
 ## Current implementation status
 
-Version 1.3.2 adds citation-workspace notification layering and keyboard-safe reference search, with automated tests for citation filtering and Pandoc syntax generation. The existing math-input and Markdown serialization regression tests remain in place. Run `npm test` and `npm run build` to validate and produce the static deployment directory. Browser testing is intentionally not part of this milestone.
+Version 1.3.3 fixes a citation-results layout bug: the search count could update while the matching-reference panel collapsed to zero height inside the height-constrained flex dialog. The results region and list now resist flex shrinking, retain a visible minimum height, and remain independently scrollable for large libraries. A layout regression test guards these sizing rules. Run `npm test` and `npm run build` to validate and produce the static deployment directory. Browser testing is intentionally not part of this milestone.
 
-Implemented in version 1.1.0 and updated through version 1.3.2:
+Implemented in version 1.1.0 and updated through version 1.3.3:
 
 - Static app shell and responsive desktop/tablet layout.
 - Interactive, Source, and Side-by-Side editing modes.
@@ -51,7 +51,7 @@ Implemented in version 1.1.0 and updated through version 1.3.2:
 - **Math:** insert and edit inline and display LaTeX using `$…$`, `\(…\)`, `$$…$$`, and `\[…\]`. The Insert Math dialog normalizes already-delimited input, emits single-dollar inline math or multiline display delimiters, and avoids double wrapping. MathJax 3.2.1 is bundled locally with its CommonHTML fonts and the Physics extension; TeX is rendered in the browser without a CDN request, while the exact LaTeX source is retained for Markdown serialization.
 - **Image conversion:** select external Markdown image URLs and batch-fetch them into Base64 data URLs. Duplicate URLs are fetched once. CORS-blocked, non-image, oversized, and failed responses remain unchanged and are reported.
 - **CSL data catalogue:** 15 curated CSL styles and 56 locale files are bundled locally. The citation workspace offers the styles by their official titles and category. The style and locale assets are cached by the service worker for offline access.
-- PWA manifest and offline application-shell caching, including citation, footnote, math, CSL, and MathJax assets. Version 1.3.2 retains network-first refresh for navigations and app resources with offline cache fallback, avoiding stale cached HTML/JS combinations during ordinary refreshes. The citation-workspace notification is mounted in the open modal top layer so it remains visible during BibTeX import.
+- PWA manifest and offline application-shell caching, including citation, footnote, math, CSL, and MathJax assets. Version 1.3.3 retains network-first refresh for navigations and app resources with offline cache fallback, avoiding stale cached HTML/JS combinations during ordinary refreshes. The citation-workspace notification is mounted in the open modal top layer so it remains visible during BibTeX import.
 - GitHub Actions Pages deployment, PR build verification, and Dependabot configuration.
 
 ## Known limitations and not yet implemented to the full specification

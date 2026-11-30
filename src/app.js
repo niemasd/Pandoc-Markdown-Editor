@@ -24,7 +24,7 @@ const state = {
   documents: [], activeId: null, mode: 'interactive', settings: { ...DEFAULT_SETTINGS },
   focusMode: false, autosaveTimer: null, autosaveInProgress: false, lastSavedAt: null, cslStyleCatalog: CSL_STYLE_CATALOG,
   storageAvailable: true, sidebarVisible: true, activePane: 'interactive',
-  appVersion: '1.3.2', findTerm: '', findReplace: false, pendingInsertion: null, citationDialogStyle: 'apa', citationDialogEditing: null
+  appVersion: '1.3.3', findTerm: '', findReplace: false, pendingInsertion: null, citationDialogStyle: 'apa', citationDialogEditing: null
 };
 
 function currentDoc() { return state.documents.find(doc => doc.id === state.activeId) || null; }
@@ -43,7 +43,7 @@ function makeShell() {
   $('#app').innerHTML = `
     <div class="application" id="application">
       <header class="topbar">
-        <div class="brand-lockup"><span class="brand-mark">P</span><span class="brand-name">Pandoc Markdown Editor</span><span class="version-tag">1.3.2</span></div>
+        <div class="brand-lockup"><span class="brand-mark">P</span><span class="brand-name">Pandoc Markdown Editor</span><span class="version-tag">1.3.3</span></div>
         <nav class="menu-bar" aria-label="Application menu">
           <button class="menu-trigger" data-menu="File">File</button>
           <button class="menu-trigger" data-menu="Edit">Edit</button>
@@ -565,7 +565,7 @@ function renderCitationReferenceList() {
   const refs = doc ? [...citationLibraryFor(doc).values()] : [];
   const query = $('#citation-search')?.value || '';
   const visible = filterCitationReferences(refs, query);
-  list.innerHTML = visible.length ? visible.map(ref => `<label class="citation-reference-option"><input type="checkbox" value="${escapeHtml(ref.id)}"><span><strong>${escapeHtml(ref.title || ref.id)}</strong><small>${escapeHtml(formatReferenceSummary(ref))}</small></span></label>`).join('') : '<p class="muted-copy">No matching references. Import a BibTeX file to add sources.</p>';
+  list.innerHTML = visible.length ? visible.map(ref => `<label class="citation-reference-option"><input type="checkbox" value="${escapeHtml(ref.id)}"><span><strong>${escapeHtml(ref.title || ref.id)}</strong><small>${escapeHtml(formatReferenceSummary(ref))}</small></span></label>`).join('') : '<p class="muted-copy citation-empty-results">No matching references. Check the search terms or import a BibTeX file to add sources.</p>'; 
   const status = $('#citation-search-status');
   if (status) status.textContent = query.trim() ? `Showing ${visible.length} of ${refs.length} reference(s)` : `${refs.length} reference(s) available`;
   for (const input of list.querySelectorAll('input[type="checkbox"]')) {
@@ -614,8 +614,10 @@ function openCitationManager(existingNode = null) {
   dialog.innerHTML = `<form method="dialog" class="citation-dialog-form"><div class="dialog-head"><h2>${existingNode ? 'Edit citation' : 'Citation workspace'}</h2><button type="button" class="dialog-close" id="citation-close" aria-label="Close">×</button></div><div class="dialog-content citation-dialog-content">
     <div class="citation-workspace-toolbar"><p>References stay in this document's temporary local library. Only cited entries are embedded in the Markdown <code>references</code> metadata.</p><button type="button" class="secondary-button" id="citation-import">Import BibTeX</button></div>
     <div class="citation-search-row"><label class="dialog-label" for="citation-search">Search references<input id="citation-search" type="search" placeholder="Search by author, title, or citation key" autocomplete="off"></label><button type="button" class="secondary-button" id="citation-search-run">Search</button></div>
-    <p id="citation-search-status" class="muted-copy citation-search-status" aria-live="polite"></p>
-    <div id="citation-reference-list" class="citation-reference-list"></div>
+    <div class="citation-results" aria-label="Citation search results">
+      <p id="citation-search-status" class="muted-copy citation-search-status" aria-live="polite"></p>
+      <div id="citation-reference-list" class="citation-reference-list" role="group" aria-label="Matching references"></div>
+    </div>
     <p class="muted-copy citation-selection-help">Select one or more references, then choose <strong>Use selected references</strong> to create the Pandoc citation syntax. Finally select <strong>Insert Citation</strong>.</p>
     <details class="citation-options" open><summary>Citation details</summary><div class="citation-fields"><label class="dialog-label">Prefix<input id="citation-prefix" placeholder="e.g. see"></label><label class="dialog-label">Locator<input id="citation-locator" placeholder="e.g. pp. 12–15"></label><label class="dialog-label">Suffix<input id="citation-suffix" placeholder="e.g. and emphasis added"></label><label class="check-option"><input type="checkbox" id="citation-suppress-author"> Suppress author (-@key)</label><label class="check-option"><input type="checkbox" id="citation-author-in-text"> Author-in-text form</label></div><button type="button" class="secondary-button" id="citation-build">Use selected references</button></details>
     <label class="dialog-label">Pandoc citation syntax<textarea id="citation-source" class="citation-source-input" rows="2" spellcheck="false" placeholder="[@doe2024; @smith2022]">${escapeHtml(existingSource)}</textarea></label>
@@ -963,7 +965,7 @@ function showAbout() {
   const repo = PROJECT_LINKS.repositoryUrl ? `<a href="${escapeHtml(PROJECT_LINKS.repositoryUrl)}" target="_blank" rel="noopener noreferrer">Project repository</a>` : '<span class="muted-copy">Repository link will be configured after repository creation.</span>';
   const docs = `<a href="${escapeHtml(PROJECT_LINKS.documentationUrl)}" target="_blank" rel="noopener noreferrer">README / documentation</a>`;
   const license = `<a href="${escapeHtml(PROJECT_LINKS.licenseUrl)}" target="_blank" rel="noopener noreferrer">GNU GPL v3.0 license</a>`;
-  openDialog('About Pandoc Markdown Editor', `<div class="about-mark"><span class="brand-mark large">P</span><div><strong>Pandoc Markdown Editor v1.3.2</strong><p>Browser-based editor for Pandoc Markdown.</p></div></div><dl class="about-details"><dt>Format</dt><dd>Pandoc Markdown</dd><dt>Version</dt><dd>1.3.2</dd><dt>Project</dt><dd>${repo}</dd><dt>Documentation</dt><dd>${docs}</dd><dt>License</dt><dd>${license}</dd><dt>Storage</dt><dd>Local browser storage</dd></dl>`, [{ label: 'Close', value: 'close', primary: true }]);
+  openDialog('About Pandoc Markdown Editor', `<div class="about-mark"><span class="brand-mark large">P</span><div><strong>Pandoc Markdown Editor v1.3.3</strong><p>Browser-based editor for Pandoc Markdown.</p></div></div><dl class="about-details"><dt>Format</dt><dd>Pandoc Markdown</dd><dt>Version</dt><dd>1.3.3</dd><dt>Project</dt><dd>${repo}</dd><dt>Documentation</dt><dd>${docs}</dd><dt>License</dt><dd>${license}</dd><dt>Storage</dt><dd>Local browser storage</dd></dl>`, [{ label: 'Close', value: 'close', primary: true }]);
 }
 
 function showShortcuts() {
