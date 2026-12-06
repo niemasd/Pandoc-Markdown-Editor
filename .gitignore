@@ -4,3 +4,6 @@ dist/
 *.log
 .vscode/
 .idea/
+
+# Generated browser-compatible Pandoc WASM runtime (installed by npm ci)
+/vendor/pandoc/
